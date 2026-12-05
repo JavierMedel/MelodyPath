@@ -8,6 +8,7 @@ import { minuetInG } from './minuet-in-g';
 import { moonlightSonata } from './moonlight-sonata';
 import { odeToJoy } from './ode-to-joy';
 import { preludeInC } from './prelude-in-c';
+import { preludeInEMinor } from './prelude-in-e-minor';
 import { spring } from './spring';
 
 /** The song library, roughly from easiest to hardest. */
@@ -21,5 +22,6 @@ export const SONGS: Song[] = [
   gymnopedie1,
   furElise,
   preludeInC,
+  preludeInEMinor,
   moonlightSonata,
 ];

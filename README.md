@@ -14,7 +14,7 @@ score comes from what you actually play.
   and hand independence. Each lesson has an explanation, a demonstration to listen to and an exercise. Exercises are
   finding keys, Wait for me, rhythm practice (with the notes, or tapping any key) and section practice. Each one is
   checked from your key presses.
-- **Songs** – 10 classical pieces in 15 arrangements (listed below). The library has search, filters by difficulty,
+- **Songs** – 11 classical pieces in 17 arrangements (listed below). The library has search, filters by difficulty,
   hands, skill and progress, and favourites.
 - **Four practice modes**:
   - *Listen* – a demonstration, never scored.
@@ -59,6 +59,7 @@ other inputs working. There is no microphone input.
 | Gymnopédie No. 1 | Satie | **Adapted** (Late beginner, opening 12 measures) |
 | Für Elise | Beethoven | **Easy** (Late beginner, opening theme) · **Fuller** (Early intermediate, opening theme) |
 | Prelude in C, BWV 846 | J. S. Bach | **Easy** (Late beginner, measures 1–19) · **Original** (Early intermediate, measures 1–19) |
+| Prelude in E minor, Op. 28 No. 4 | Frédéric Chopin | **Easy** (Late beginner, complete prelude) · **Fuller** (Early intermediate, complete prelude) |
 | Moonlight Sonata, 1st movement | Beethoven | **Adapted** (Early intermediate, opening 5 measures) |
 
 All compositions are in the public domain. The arrangements were written for MelodyPath, and their notes were checked
