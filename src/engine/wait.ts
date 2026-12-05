@@ -51,6 +51,9 @@ export class WaitEvaluator {
   private wrongByMeasure: Record<number, number> = {};
   private stepHadMistake = false;
   private mistakeSteps = 0;
+  private streak = 0;
+  private maxStreak = 0;
+  private completedPasses = 0;
   private readonly chordWindowMs: number;
 
   constructor(steps: PracticeStep[], options: { chordWindowMs?: number } = {}) {
@@ -74,6 +77,23 @@ export class WaitEvaluator {
     return this.steps.length;
   }
 
+  get currentStreak(): number {
+    return this.streak;
+  }
+
+  get bestStreak(): number {
+    return this.maxStreak;
+  }
+
+  get completionPct(): number {
+    if (this.completedPasses > 0) return 100;
+    return this.steps.length === 0 ? 100 : Math.round((this.index / this.steps.length) * 100);
+  }
+
+  get passesCompleted(): number {
+    return this.completedPasses;
+  }
+
   /** Pitches of the active step already pressed (and still valid) by the learner. */
   satisfiedPitches(): number[] {
     const step = this.current;
@@ -88,6 +108,7 @@ export class WaitEvaluator {
 
     if (!step.required.includes(midi)) {
       this.wrong += 1;
+      this.streak = 0;
       this.wrongByMeasure[step.measure] = (this.wrongByMeasure[step.measure] ?? 0) + 1;
       this.stepHadMistake = true;
       return { type: 'wrong', midi, step: this.index, expected: step.required };
@@ -98,6 +119,8 @@ export class WaitEvaluator {
     if (!this.counted.has(midi)) {
       this.counted.add(midi);
       this.correct += 1;
+      this.streak += 1;
+      if (this.streak > this.maxStreak) this.maxStreak = this.streak;
     }
 
     const complete = step.required.every((m) => {
@@ -129,6 +152,15 @@ export class WaitEvaluator {
     this.held.delete(midi);
   }
 
+  /** Loop back to step 0 while preserving cumulative accuracy and streak stats. */
+  nextPass(): void {
+    this.completedPasses += 1;
+    this.index = 0;
+    this.pressedAt.clear();
+    this.counted.clear();
+    this.stepHadMistake = false;
+  }
+
   /** Restart from a step, clearing all evaluation state. */
   reset(index = 0): void {
     this.index = Math.max(0, Math.min(index, this.steps.length));
@@ -140,13 +172,16 @@ export class WaitEvaluator {
     this.wrongByMeasure = {};
     this.stepHadMistake = false;
     this.mistakeSteps = 0;
+    this.streak = 0;
+    this.maxStreak = 0;
+    this.completedPasses = 0;
   }
 
   stats(): WaitStats {
     const presses = this.correct + this.wrong;
     return {
       totalSteps: this.steps.length,
-      stepsCompleted: this.index,
+      stepsCompleted: this.completedPasses > 0 ? this.steps.length : this.index,
       correctPresses: this.correct,
       wrongPresses: this.wrong,
       accuracy: presses === 0 ? null : this.correct / presses,

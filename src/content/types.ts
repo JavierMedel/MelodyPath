@@ -60,6 +60,19 @@ export interface SongRights {
 
 export type Extent = 'excerpt' | 'theme' | 'complete';
 
+export type SongGenre = 'baroque' | 'classical' | 'romantic' | 'impressionist' | 'waltz' | 'custom';
+
+export const GENRE_LABELS: Record<SongGenre, string> = {
+  baroque: 'Baroque',
+  classical: 'Classical',
+  romantic: 'Romantic',
+  impressionist: 'Impressionist',
+  waltz: 'Waltz',
+  custom: 'Imported',
+};
+
+export const GENRE_ORDER: readonly SongGenre[] = ['baroque', 'classical', 'romantic', 'impressionist', 'waltz', 'custom'];
+
 export interface SongVariant {
   /** Stable arrangement id – also used for progress. Never rename a published id. */
   id: string;
@@ -83,9 +96,15 @@ export interface Song {
   work: string;
   /** Year or period of composition/publication. */
   year: string;
+  /** Musical era or genre category used for discovery and filtering. */
+  genre?: SongGenre;
   about: string;
   rights: SongRights;
   variants: SongVariant[];
+}
+
+export function songGenre(song: Song): SongGenre {
+  return song.genre ?? 'classical';
 }
 
 // ------------------------------------------------------------- curriculum

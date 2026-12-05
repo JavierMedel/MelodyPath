@@ -1,9 +1,12 @@
 import { TOLERANCE_PRESETS, toleranceMs, type ToleranceLevel } from '../../engine/rhythm';
 import type { PracticeOptions } from '../../engine/session';
+import { microphone, midi, useMicStatus, useMidiStatus } from '../../input/devices';
 import type { Arrangement } from '../../music/types';
 import type { Settings } from '../../state/schema';
 import { store, useSettings } from '../../state/store';
+import { Icon } from '../Icon';
 import { Dialog, SegmentedControl, SettingRow, Switch } from '../ui';
+import { bpmFromPercent, MAX_SPEED_PCT, MIN_SPEED_PCT, speedPercent } from './model';
 
 interface OptionsDialogProps {
   open: boolean;
@@ -19,10 +22,13 @@ type GapChoice = '0' | '1.5' | '3';
 /** Mode-specific practice options plus the most-used display settings. */
 export function OptionsDialog({ open, onClose, arrangement, options, onChange }: OptionsDialogProps) {
   const settings = useSettings();
+  const micStatus = useMicStatus();
+  const midiStatus = useMidiStatus();
   const mode = options.mode;
   const timed = mode === 'rhythm' || mode === 'section';
   const twoHands = arrangement.hands.length > 1;
   const msPerBeat = 60000 / options.tempoBpm;
+  const speedPct = speedPercent(arrangement, options.tempoBpm);
   const display = (patch: Partial<Settings>) => store.updateSettings(patch);
 
   return (
@@ -37,6 +43,27 @@ export function OptionsDialog({ open, onClose, arrangement, options, onChange }:
       }
     >
       <div className="option-grid">
+        <SettingRow title="Playback speed" hint={`Adjust between ${MIN_SPEED_PCT}% and ${MAX_SPEED_PCT}% of the suggested ${arrangement.tempo.bpm} BPM.`}>
+          {({ labelId, hintId }) => (
+            <div className="range-field">
+              <input
+                type="range"
+                className="range"
+                min={MIN_SPEED_PCT}
+                max={MAX_SPEED_PCT}
+                step={5}
+                value={speedPct}
+                aria-labelledby={labelId}
+                aria-describedby={hintId}
+                aria-valuetext={`${speedPct}%, ${options.tempoBpm} BPM`}
+                onChange={(e) => onChange({ tempoBpm: bpmFromPercent(arrangement, Number(e.target.value)) })}
+              />
+              <span className="range-value" aria-hidden="true">
+                {speedPct}%
+              </span>
+            </div>
+          )}
+        </SettingRow>
         {mode !== 'wait' ? (
           <SettingRow title="Count-in" hint="Metronome clicks before the music starts.">
             {() => (
@@ -125,17 +152,48 @@ export function OptionsDialog({ open, onClose, arrangement, options, onChange }:
             </SettingRow>
           </>
         ) : null}
-        {mode === 'listen' ? (
-          <SettingRow title="Repeat" hint="Keep playing the selected measures until you press Stop.">
-            {({ labelId, hintId }) => (
-              <Switch checked={options.loopListen} onChange={(loopListen) => onChange({ loopListen })} labelledBy={labelId} describedBy={hintId} />
-            )}
+        {mode !== 'section' ? (
+          <SettingRow title="Loop selected section" hint="Keep repeating the chosen measures until you press Stop.">
+            {({ labelId, hintId }) => {
+              const checked = options.loopSection || (mode === 'listen' && options.loopListen);
+              return (
+                <Switch
+                  checked={checked}
+                  onChange={(loop) => onChange(mode === 'listen' ? { loopSection: loop, loopListen: loop } : { loopSection: loop })}
+                  labelledBy={labelId}
+                  describedBy={hintId}
+                />
+              );
+            }}
           </SettingRow>
         ) : null}
 
         <h3 className="small muted" style={{ margin: '14px 0 2px' }}>
-          Display
+          Display &amp; Input
         </h3>
+        <SettingRow title="Sheet music layout" hint="Scrolling glides notes across a fixed playhead; Paged shows multiple lines.">
+          {() => (
+            <SegmentedControl<Settings['scoreView']>
+              label="Sheet music layout"
+              value={settings.scoreView}
+              options={[
+                { value: 'scroll', label: 'Scrolling' },
+                { value: 'page', label: 'Paged' },
+              ]}
+              onChange={(scoreView) => display({ scoreView })}
+            />
+          )}
+        </SettingRow>
+        <SettingRow title="Visual hints" hint="Blue upcoming notes and target highlights on the keyboard.">
+          {({ labelId, hintId }) => (
+            <Switch
+              checked={settings.showVisualHints}
+              onChange={(showVisualHints) => display({ showVisualHints })}
+              labelledBy={labelId}
+              describedBy={hintId}
+            />
+          )}
+        </SettingRow>
         <SettingRow title="Note names on the music" hint="Small letter names under each note.">
           {({ labelId, hintId }) => (
             <Switch
@@ -183,6 +241,40 @@ export function OptionsDialog({ open, onClose, arrangement, options, onChange }:
               onChange={(keyLabels) => display({ keyLabels })}
             />
           )}
+        </SettingRow>
+        <SettingRow title="MIDI keyboard" hint={midiStatus.message}>
+          {() =>
+            midi.supported ? (
+              <button
+                type="button"
+                className={`btn btn-sm ${midiStatus.state === 'ready' ? 'btn-primary' : ''}`}
+                disabled={midiStatus.state === 'requesting'}
+                onClick={() => (midiStatus.state === 'ready' ? midi.disconnect() : void midi.connect())}
+              >
+                <Icon name="midi" size={16} />
+                {midiStatus.state === 'ready' ? 'Disconnect MIDI' : 'Connect MIDI'}
+              </button>
+            ) : (
+              <span className="small muted">Unavailable</span>
+            )
+          }
+        </SettingRow>
+        <SettingRow title="Acoustic piano microphone" hint={micStatus.message}>
+          {() =>
+            microphone.supported ? (
+              <button
+                type="button"
+                className={`btn btn-sm ${micStatus.state === 'listening' ? 'btn-primary' : ''}`}
+                disabled={micStatus.state === 'requesting'}
+                onClick={() => (micStatus.state === 'listening' ? microphone.disconnect() : void microphone.connect())}
+              >
+                <Icon name={micStatus.state === 'listening' ? 'micOff' : 'mic'} size={16} />
+                {micStatus.state === 'listening' ? 'Stop microphone' : 'Enable microphone'}
+              </button>
+            ) : (
+              <span className="small muted">Unavailable</span>
+            )
+          }
         </SettingRow>
       </div>
     </Dialog>

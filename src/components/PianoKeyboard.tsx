@@ -20,6 +20,8 @@ export interface PianoKeyboardProps {
   high: number;
   active?: ReadonlySet<number>;
   targets?: ReadonlySet<number>;
+  /** Upcoming keys (shown in blue as an early visual cue). */
+  upcoming?: ReadonlySet<number>;
   demo?: ReadonlySet<number>;
   feedback?: ReadonlyMap<number, 'correct' | 'wrong'>;
   /** Illustration marks (e.g. finger numbers) drawn in amber. */
@@ -43,6 +45,7 @@ export function PianoKeyboard({
   high: highIn,
   active,
   targets,
+  upcoming,
   demo,
   feedback,
   marks,
@@ -187,10 +190,11 @@ export function PianoKeyboard({
   const renderKey = (midi: number, black: boolean, style?: { left: string; width: string }) => {
     const fb = feedback?.get(midi);
     const isTarget = targets?.has(midi) ?? false;
+    const isUpcoming = !isTarget && (upcoming?.has(midi) ?? false);
     const isDemo = demo?.has(midi) ?? false;
     const mark = marks?.get(midi);
     const outside = dimOutside ? midi < dimOutside[0] || midi > dimOutside[1] : false;
-    const glyph = fb === 'wrong' ? '✗' : fb === 'correct' ? '✓' : isTarget ? '●' : isDemo ? '♪' : (mark ?? null);
+    const glyph = fb === 'wrong' ? '✗' : fb === 'correct' ? '✓' : isTarget ? '●' : isDemo ? '♪' : isUpcoming ? '◦' : (mark ?? null);
     const stateClass =
       fb === 'wrong'
         ? ' is-wrong'
@@ -200,9 +204,11 @@ export function PianoKeyboard({
             ? ' is-target'
             : isDemo
               ? ' is-demo'
-              : mark !== undefined
-                ? ' is-mark'
-                : '';
+              : isUpcoming
+                ? ' is-upcoming'
+                : mark !== undefined
+                  ? ' is-mark'
+                  : '';
     let text: string | null = null;
     if (labels === 'notes') {
       if (!black) text = pitchClass(midi) === 0 && whiteKeyPx >= 30 ? `C${octaveOf(midi)}` : letterName(midi);

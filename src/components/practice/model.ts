@@ -43,10 +43,29 @@ export function rangeLabel(arr: Arrangement, from: number, to: number): string {
   return `Measures ${a.number}–${b.number}`;
 }
 
-/** Tempo range offered by the − / + buttons (40%–125% of the suggested tempo). */
+export const MIN_SPEED_PCT = 25;
+export const MAX_SPEED_PCT = 150;
+
+/** Tempo range offered by the speed controls (25%–150% of the suggested tempo). */
 export function tempoLimits(arr: Arrangement): { min: number; max: number; step: number } {
   const base = arr.tempo.bpm;
-  return { min: Math.max(20, Math.round(base * 0.4)), max: Math.round(base * 1.25), step: Math.max(2, Math.round(base * 0.05)) };
+  return {
+    min: Math.max(12, Math.round((base * MIN_SPEED_PCT) / 100)),
+    max: Math.max(30, Math.round((base * MAX_SPEED_PCT) / 100)),
+    step: Math.max(1, Math.round(base * 0.05)),
+  };
+}
+
+/** Express `bpm` as a percentage of the arrangement's suggested tempo, clamped to 25%–150%. */
+export function speedPercent(arr: Arrangement, bpm: number): number {
+  const base = Math.max(1, arr.tempo.bpm);
+  return Math.max(MIN_SPEED_PCT, Math.min(MAX_SPEED_PCT, Math.round((bpm / base) * 100)));
+}
+
+/** Convert a speed percentage (25–150) back to BPM for this arrangement. */
+export function bpmFromPercent(arr: Arrangement, pct: number): number {
+  const clamped = Math.max(MIN_SPEED_PCT, Math.min(MAX_SPEED_PCT, pct));
+  return Math.max(12, Math.round((arr.tempo.bpm * clamped) / 100));
 }
 
 /**

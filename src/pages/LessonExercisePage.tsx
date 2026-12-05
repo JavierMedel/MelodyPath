@@ -72,6 +72,9 @@ function PlayWorkspace({ lesson, exercise, arrangement }: { lesson: Lesson; exer
         passed: evaluation.passed,
         accuracy: evaluation.accuracy,
         score: evaluation.score,
+        bestStreak: result.bestStreak,
+        completionPct: result.completionPct,
+        timingAccuracy: result.timingAccuracy,
         activeMs: result.activeMs,
         title,
       });

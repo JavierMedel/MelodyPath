@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import { KeyboardPiano } from './computerKeyboard';
 import { inputHub } from './hub';
+import { MicrophoneManager, type MicStatus } from './microphone';
 import { MidiManager, type MidiStatus } from './midi';
 
 const baseListeners = new Set<() => void>();
@@ -18,6 +19,7 @@ export const keyboardPiano = new KeyboardPiano({
 });
 
 export const midi = new MidiManager(inputHub);
+export const microphone = new MicrophoneManager(inputHub);
 
 function subscribeBase(listener: () => void): () => void {
   baseListeners.add(listener);
@@ -31,4 +33,8 @@ export function useComputerKeyboardBase(): number {
 
 export function useMidiStatus(): MidiStatus {
   return useSyncExternalStore(midi.subscribe, midi.getStatus);
+}
+
+export function useMicStatus(): MicStatus {
+  return useSyncExternalStore(microphone.subscribe, microphone.getStatus);
 }

@@ -58,6 +58,8 @@ export interface PracticeOptions {
   anyPitch: boolean;
   /** Listen mode: repeat the selected measures. */
   loopListen: boolean;
+  /** Repeat the selected measures continuously in Practice (wait), Performance (rhythm), or Listen mode. */
+  loopSection: boolean;
 }
 
 export function defaultOptions(arr: Arrangement, overrides: Partial<PracticeOptions> = {}): PracticeOptions {
@@ -75,6 +77,7 @@ export function defaultOptions(arr: Arrangement, overrides: Partial<PracticeOpti
     gapSec: 1.5,
     anyPitch: false,
     loopListen: false,
+    loopSection: false,
     ...overrides,
   };
 }
@@ -90,6 +93,14 @@ interface ResultBase {
   completed: boolean;
   /** Measure index where the run stopped (only when not completed). */
   stoppedAtMeasure: number | null;
+  /** Longest consecutive streak of correct notes during the session. */
+  bestStreak?: number;
+  /** Percentage (0–100) of the selected music completed during the session. */
+  completionPct?: number;
+  /** Overall note accuracy (0–1), if evaluated. */
+  overallAccuracy?: number | null;
+  /** Timing & rhythm accuracy among hit notes (0–1), for timed modes. */
+  timingAccuracy?: number | null;
 }
 
 export type SessionResult =
@@ -115,15 +126,23 @@ export interface SessionSnapshot {
   stepCount: number;
   currentMeasure: number;
   targetEvents: ReadonlySet<string>;
+  upcomingEvents: ReadonlySet<string>;
+  wrongFlashEvents: ReadonlySet<string>;
   demoEvents: ReadonlySet<string>;
   hitEvents: ReadonlySet<string>;
   missedEvents: ReadonlySet<string>;
   targetKeys: readonly number[];
+  upcomingKeys: readonly number[];
   demoKeys: readonly number[];
   /** Per-key feedback for keys the learner is pressing. */
   keyFeedback: ReadonlyMap<number, 'correct' | 'wrong'>;
   feedback: LiveFeedback | null;
   toleranceMs: number;
+  streak: number;
+  bestStreak: number;
+  completionPct: number;
+  overallAccuracy: number | null;
+  timingAccuracy: number | null;
   live: { correct: number; wrong: number; hits: number; missed: number; extras: number };
   result: SessionResult | null;
 }
@@ -172,11 +191,18 @@ export class PracticeSession {
   private status: SessionStatus = 'ready';
   private hit = new Set<string>();
   private missed = new Set<string>();
-  /** Section practice: hits credited to a repetition that has not started yet (played a little early). */
-  private earlyHits = new Map<number, Set<string>>();
+  /** Per-target (pass:noteId) tracking so multi-note chords highlight and clear individual notes accurately. */
+  private hitTargets = new Set<string>();
+  private missedTargets = new Set<string>();
+  /** Section/loop practice: hits credited to a repetition that has not started yet (played a little early). */
+  private earlyHitTargets = new Map<number, Set<string>>();
   private target: ReadonlySet<string> = EMPTY;
+  private upcoming: ReadonlySet<string> = EMPTY;
+  private wrongFlash: ReadonlySet<string> = EMPTY;
+  private wrongFlashUntil = 0;
   private demo: ReadonlySet<string> = EMPTY;
   private targetKeys: number[] = [];
+  private upcomingKeys: number[] = [];
   private demoKeys: number[] = [];
   private keyFeedback = new Map<number, 'correct' | 'wrong'>();
   private feedback: LiveFeedback | null = null;
@@ -188,6 +214,7 @@ export class PracticeSession {
   private pass = 0;
   private countIn: { beat: number; total: number } | null = null;
   private cursor: number | null = null;
+  private scrollPos: number | null = null;
   private hadActivity = false;
   private snapshot: SessionSnapshot;
 
@@ -237,6 +264,11 @@ export class PracticeSession {
     return this.cursor;
   }
 
+  /** Continuous fractional tick for animated scrolling sheet music (moves during count-in too). */
+  scrollTick(): number | null {
+    return this.scrollPos ?? this.cursor;
+  }
+
   isRunning(): boolean {
     return this.status === 'count-in' || this.status === 'playing' || this.status === 'waiting';
   }
@@ -246,7 +278,8 @@ export class PracticeSession {
     const next = { ...this.opts, ...partial };
     const keys = (Object.keys(partial) as (keyof PracticeOptions)[]).filter((k) => partial[k] !== this.opts[k]);
     if (keys.length === 0) return;
-    const liveKeys: (keyof PracticeOptions)[] = this.opts.mode === 'wait' ? ['tempoBpm', 'metronome', 'playOtherHand'] : ['tempoBpm', 'metronome'];
+    const liveKeys: (keyof PracticeOptions)[] =
+      this.opts.mode === 'wait' ? ['tempoBpm', 'metronome', 'playOtherHand', 'loopSection'] : ['tempoBpm', 'metronome'];
     const liveOnly = keys.every((k) => liveKeys.includes(k));
     this.opts = next;
     if (liveOnly && this.status !== 'ready' && this.status !== 'finished') {
@@ -305,7 +338,7 @@ export class PracticeSession {
     if (this.opts.mode === 'wait') {
       this.status = 'waiting';
     } else {
-      const countIn = this.opts.mode === 'listen' ? 0 : ticksPerMeasure(this.arrangement.time);
+      const countIn = this.opts.mode === 'listen' ? 0 : this.countInTicks();
       this.transport.resume(countIn);
       this.status = countIn > 0 ? 'count-in' : 'playing';
       this.frame();
@@ -352,16 +385,23 @@ export class PracticeSession {
       if (j.kind === 'hit') {
         if (j.target.pass > this.pass) {
           // Shown once that repetition starts, which clears the highlights of the previous one.
-          const early = this.earlyHits.get(j.target.pass) ?? new Set<string>();
-          early.add(j.target.eventId);
-          this.earlyHits.set(j.target.pass, early);
+          const early = this.earlyHitTargets.get(j.target.pass) ?? new Set<string>();
+          early.add(j.target.id);
+          this.earlyHitTargets.set(j.target.pass, early);
         } else {
-          this.hit.add(j.target.eventId);
+          this.hitTargets.add(j.target.id);
+          this.syncEventVisualStatus(j.target.pass, j.target.eventId);
+          this.updateRhythmTargets(t, pos.pass);
         }
+        this.wrongFlash = EMPTY;
         this.keyFeedback.set(midi, 'correct');
         if (j.timing !== 'on-time') this.say('info', j.timing === 'early' ? 'A little early' : 'A little late');
       } else if (j.kind === 'wrong-pitch' || j.kind === 'extra') {
         this.keyFeedback.set(midi, 'wrong');
+        if (j.kind === 'wrong-pitch') {
+          this.wrongFlash = new Set([j.near.eventId]);
+          this.wrongFlashUntil = this.deps.perfNow() + 360;
+        }
       }
       this.emit();
       return;
@@ -379,17 +419,26 @@ export class PracticeSession {
 
   /** Advance time-based state. Call once per animation frame (and from tests). */
   frame(): void {
+    let flashCleared = false;
+    if (this.wrongFlash.size > 0 && this.deps.perfNow() >= this.wrongFlashUntil) {
+      this.wrongFlash = EMPTY;
+      flashCleared = true;
+    }
     if (this.status === 'waiting') {
-      this.updateDemo(this.deps.audibleTime(), null);
+      const demoChanged = this.updateDemo(this.deps.audibleTime(), null);
+      if (flashCleared && !demoChanged) this.emit();
       return;
     }
-    if (this.status !== 'count-in' && this.status !== 'playing') return;
+    if (this.status !== 'count-in' && this.status !== 'playing') {
+      if (flashCleared) this.emit();
+      return;
+    }
     this.transport.pump();
     if (this.transport.state === 'ended' || (this.status as SessionStatus) === 'finished') return;
     const t = this.deps.audibleTime();
     const pos = this.transport.positionAt(t);
     this.tracker.mark();
-    let changed = false;
+    let changed = flashCleared;
 
     if (pos.kind === 'count-in') {
       const ci = { beat: pos.beat ?? 1, total: pos.beatsTotal ?? 1 };
@@ -397,20 +446,24 @@ export class PracticeSession {
       this.status = 'count-in';
       this.countIn = ci;
       this.cursor = pos.playTick ?? this.passStartTick(pos.pass);
+      this.scrollPos = pos.tick;
     } else if (pos.kind === 'play') {
       if (this.status !== 'playing') changed = true;
       this.status = 'playing';
       this.countIn = null;
       this.cursor = pos.tick;
+      this.scrollPos = pos.tick;
     } else if (pos.kind === 'gap') {
       this.cursor = this.range.start;
+      this.scrollPos = this.range.start;
       if (this.countIn) changed = true;
       this.countIn = null;
     }
 
     if (this.rhythm) {
       for (const m of this.rhythm.advance(t)) {
-        this.missed.add(m.eventId);
+        this.missedTargets.add(m.id);
+        this.syncEventVisualStatus(m.pass, m.eventId);
         changed = true;
       }
       changed = this.updateRhythmTargets(t, pos.pass) || changed;
@@ -467,10 +520,16 @@ export class PracticeSession {
     this.status = 'ready';
     this.hit = new Set();
     this.missed = new Set();
-    this.earlyHits.clear();
+    this.hitTargets = new Set();
+    this.missedTargets = new Set();
+    this.earlyHitTargets.clear();
     this.target = EMPTY;
+    this.upcoming = EMPTY;
+    this.wrongFlash = EMPTY;
+    this.wrongFlashUntil = 0;
     this.demo = EMPTY;
     this.targetKeys = [];
+    this.upcomingKeys = [];
     this.demoKeys = [];
     this.keyFeedback = new Map();
     this.feedback = null;
@@ -481,12 +540,17 @@ export class PracticeSession {
     this.pass = 0;
     this.countIn = null;
     this.cursor = this.range.start;
+    this.scrollPos = this.range.start;
     this.tracker.reset();
     this.hadActivity = false;
     if (this.opts.mode === 'wait' && this.steps.length > 0) {
       this.target = new Set(this.steps[0].eventIds);
       this.targetKeys = [...this.steps[0].required];
       this.cursor = this.steps[0].tick;
+      this.scrollPos = this.steps[0].tick;
+      this.updateWaitUpcoming(1);
+    } else if (this.steps.length > 0) {
+      this.updateUpcomingFromSteps(0);
     }
   }
 
@@ -506,7 +570,14 @@ export class PracticeSession {
       gridOrigin: arr.pickupTicks,
       countInTicks: this.countInTicks(),
       metronome: this.opts.metronome,
-      passes: mode === 'section' ? this.opts.repeats : mode === 'listen' && this.opts.loopListen ? null : 1,
+      passes:
+        mode === 'section'
+          ? this.opts.repeats
+          : mode === 'listen' && (this.opts.loopListen || this.opts.loopSection)
+            ? null
+            : mode === 'rhythm' && this.opts.loopSection
+              ? null
+              : 1,
       gapSec: mode === 'section' ? this.opts.gapSec : 0,
       countInEachPass: mode === 'section',
       tailSec: this.rhythm ? this.toleranceMs() / 1000 + 0.15 : 0.4,
@@ -534,13 +605,43 @@ export class PracticeSession {
     this.rhythm.addTargets(targets);
   }
 
+  private syncEventVisualStatus(pass: number, eventId: string): void {
+    const targets = this.rhythmTargets.get(pass);
+    if (!targets) return;
+    let total = 0;
+    let hits = 0;
+    let misses = 0;
+    for (const target of targets) {
+      if (target.eventId !== eventId) continue;
+      total += 1;
+      if (this.hitTargets.has(target.id)) hits += 1;
+      else if (this.missedTargets.has(target.id)) misses += 1;
+    }
+    if (total === 0) return;
+    if (misses > 0) {
+      this.missed.add(eventId);
+      this.hit.delete(eventId);
+    } else if (hits === total) {
+      this.hit.add(eventId);
+      this.missed.delete(eventId);
+    }
+  }
+
   private onPassStart(pass: number): void {
     this.pass = pass;
     if (pass > 0) {
       // Each repetition starts with a clean score so the learner sees the current attempt.
-      this.hit = this.earlyHits.get(pass) ?? new Set();
-      this.earlyHits.delete(pass);
+      this.hitTargets = this.earlyHitTargets.get(pass) ?? new Set();
+      this.earlyHitTargets.delete(pass);
+      this.missedTargets = new Set();
+      this.hit = new Set();
       this.missed = new Set();
+      if (this.hitTargets.size > 0) {
+        const targets = this.rhythmTargets.get(pass) ?? [];
+        const touched = new Set<string>();
+        for (const t of targets) if (this.hitTargets.has(t.id)) touched.add(t.eventId);
+        for (const eid of touched) this.syncEventVisualStatus(pass, eid);
+      }
     }
     this.emit();
   }
@@ -566,26 +667,49 @@ export class PracticeSession {
     for (const target of targets) {
       const time = this.transport.timeOf(target.pass, target.tick);
       if (time === null || time < t - tol) continue;
-      if (this.hit.has(target.eventId) || this.missed.has(target.eventId)) {
-        if (time <= t) continue;
-      }
+      if (this.hitTargets.has(target.id) || this.missedTargets.has(target.id)) continue;
       nextTick = target.tick;
       break;
     }
     const ids = new Set<string>();
     const keys: number[] = [];
+    const upcomingIds = new Set<string>();
+    let afterTick: number | null = null;
+    const afterKeys = new Set<number>();
+
     if (nextTick !== null) {
       for (const target of targets) {
+        const resolved = this.hitTargets.has(target.id) || this.missedTargets.has(target.id);
         if (target.tick === nextTick) {
-          ids.add(target.eventId);
-          keys.push(target.midi);
+          if (!resolved) {
+            ids.add(target.eventId);
+            keys.push(target.midi);
+          }
+        } else if (target.tick > nextTick && !resolved) {
+          upcomingIds.add(target.eventId);
+          if (afterTick === null || target.tick === afterTick) {
+            afterTick = target.tick;
+            afterKeys.add(target.midi);
+          }
         }
       }
     }
     keys.sort((a, b) => a - b);
-    if (sameSet(ids, this.target) && sameList(keys, this.targetKeys)) return false;
+    const keySet = new Set(keys);
+    const nextKeyList = [...afterKeys].filter((k) => !keySet.has(k)).sort((a, b) => a - b);
+
+    if (
+      sameSet(ids, this.target) &&
+      sameList(keys, this.targetKeys) &&
+      sameSet(upcomingIds, this.upcoming) &&
+      sameList(nextKeyList, this.upcomingKeys)
+    ) {
+      return false;
+    }
     this.target = ids;
     this.targetKeys = keys;
+    this.upcoming = upcomingIds;
+    this.upcomingKeys = nextKeyList;
     return true;
   }
 
@@ -602,7 +726,24 @@ export class PracticeSession {
     for (const s of this.accompaniment) consider(s);
     if (this.accompaniment.length > 0) this.accompaniment = this.accompaniment.filter((s) => s.end > t);
     const keyList = [...keys].sort((a, b) => a - b);
-    if (sameSet(ids, this.demo) && sameList(keyList, this.demoKeys)) return false;
+    let listenUpcomingChanged = false;
+    if (this.opts.mode === 'listen' && currentTick !== null) {
+      const nextStepIdx = this.steps.findIndex((s) => s.tick > currentTick + 1);
+      const upcomingIds = new Set<string>();
+      const upcomingKeyList: number[] = [];
+      if (nextStepIdx >= 0) {
+        for (let i = nextStepIdx; i < this.steps.length; i++) {
+          for (const eid of this.steps[i].eventIds) if (!ids.has(eid)) upcomingIds.add(eid);
+        }
+        for (const m of this.steps[nextStepIdx].required) if (!keys.has(m)) upcomingKeyList.push(m);
+      }
+      if (!sameSet(upcomingIds, this.upcoming) || !sameList(upcomingKeyList, this.upcomingKeys)) {
+        this.upcoming = upcomingIds;
+        this.upcomingKeys = upcomingKeyList;
+        listenUpcomingChanged = true;
+      }
+    }
+    if (sameSet(ids, this.demo) && sameList(keyList, this.demoKeys) && !listenUpcomingChanged) return false;
     this.demo = ids;
     this.demoKeys = keyList;
     if (this.status === 'waiting') this.emit();
@@ -630,17 +771,31 @@ export class PracticeSession {
     const r = wait.noteOn(midi, perfMs);
     if (r.type === 'wrong') {
       this.keyFeedback.set(midi, 'wrong');
+      this.wrongFlash = new Set(this.target);
+      this.wrongFlashUntil = this.deps.perfNow() + 360;
       this.say('gentle', 'Not quite – try the highlighted note' + (r.expected.length > 1 ? 's.' : '.'));
     } else if (r.type === 'correct' || r.type === 'repeat') {
+      this.wrongFlash = EMPTY;
       this.keyFeedback.set(midi, 'correct');
       this.updateWaitTargets();
     } else if (r.type === 'step-complete' || r.type === 'finished') {
+      this.wrongFlash = EMPTY;
       this.keyFeedback.set(midi, 'correct');
       const done = this.steps[r.step];
       for (const id of done.eventIds) this.hit.add(id);
       this.playAccompaniment(done, this.steps[r.step + 1] ?? null);
       if (this.feedback?.tone === 'gentle') this.feedback = null;
       if (r.type === 'finished') {
+        if (this.opts.loopSection && this.steps.length > 0) {
+          wait.nextPass();
+          this.pass += 1;
+          this.hit = new Set();
+          this.missed = new Set();
+          this.say('positive', `Repeating section · pass ${this.pass + 1}`);
+          this.updateWaitTargets();
+          this.emit();
+          return;
+        }
         this.finishRun(true);
         return;
       }
@@ -654,12 +809,48 @@ export class PracticeSession {
     if (!step) {
       this.target = EMPTY;
       this.targetKeys = [];
+      this.upcoming = EMPTY;
+      this.upcomingKeys = [];
       return;
     }
-    this.target = new Set(step.eventIds);
     const satisfied = new Set(this.wait!.satisfiedPitches());
+    const remainingEvents = new Set<string>();
+    for (const eid of step.eventIds) {
+      const ev = this.eventsById.get(eid);
+      if (ev && ev.kind === 'note' && ev.pitches.length > 0 && ev.pitches.every((p) => satisfied.has(p.midi))) {
+        this.hit.add(eid);
+      } else {
+        this.hit.delete(eid);
+        remainingEvents.add(eid);
+      }
+    }
+    this.target = remainingEvents.size > 0 ? remainingEvents : new Set(step.eventIds);
     this.targetKeys = step.required.filter((m) => !satisfied.has(m));
     this.cursor = step.tick;
+    this.scrollPos = step.tick;
+    this.updateWaitUpcoming(step.index + 1);
+  }
+
+  private updateWaitUpcoming(fromIndex: number): void {
+    const ids = new Set<string>();
+    for (let i = fromIndex; i < this.steps.length; i++) {
+      for (const eid of this.steps[i].eventIds) {
+        if (!this.target.has(eid) && !this.hit.has(eid)) ids.add(eid);
+      }
+    }
+    this.upcoming = ids;
+    const nextStep = this.steps[fromIndex];
+    const currentKeys = new Set(this.targetKeys);
+    this.upcomingKeys = nextStep ? nextStep.required.filter((m) => !currentKeys.has(m)) : [];
+  }
+
+  private updateUpcomingFromSteps(fromIndex: number): void {
+    const ids = new Set<string>();
+    for (let i = fromIndex; i < this.steps.length; i++) {
+      for (const eid of this.steps[i].eventIds) ids.add(eid);
+    }
+    this.upcoming = ids;
+    this.upcomingKeys = this.steps[fromIndex] ? [...this.steps[fromIndex].required] : [];
   }
 
   /** Wait mode: sound the other hand's notes that fall between this step and the next. */
@@ -713,25 +904,60 @@ export class PracticeSession {
       stoppedAtMeasure: completed ? null : measureAtTick(arr, stoppedTick),
     };
     if (this.opts.mode === 'listen') {
-      this.result = { ...base, kind: 'listening' };
+      const span = Math.max(1, this.range.end - this.range.start);
+      const completionPct = completed ? 100 : Math.max(0, Math.min(100, Math.round(((stoppedTick - this.range.start) / span) * 100)));
+      this.result = { ...base, kind: 'listening', completionPct };
     } else if (this.opts.mode === 'wait') {
-      this.result = { ...base, kind: 'wait', stats: this.wait!.stats() };
+      const stats = this.wait!.stats();
+      this.result = {
+        ...base,
+        kind: 'wait',
+        stats,
+        bestStreak: this.wait!.bestStreak,
+        completionPct: completed ? 100 : this.wait!.completionPct,
+        overallAccuracy: stats.accuracy,
+        timingAccuracy: null,
+      };
     } else {
       const rhythm = this.rhythm!;
+      let completionPct = 100;
       if (completed) {
-        for (const m of rhythm.finish()) this.missed.add(m.eventId);
+        for (const m of rhythm.finish()) {
+          this.missedTargets.add(m.id);
+          this.syncEventVisualStatus(m.pass, m.eventId);
+        }
       } else {
-        for (const m of rhythm.advance(this.deps.audibleTime())) this.missed.add(m.eventId);
+        for (const m of rhythm.advance(this.deps.audibleTime())) {
+          this.missedTargets.add(m.id);
+          this.syncEventVisualStatus(m.pass, m.eventId);
+        }
+        const beforeDrop = rhythm.stats();
+        const done = beforeDrop.hits + beforeDrop.missed;
+        const total = Math.max(beforeDrop.expected, this.steps.length, 1);
+        completionPct = Math.max(0, Math.min(100, Math.round((done / total) * 100)));
         // Notes that were not yet due when the learner stopped are not counted.
         rhythm.dropPendingFromPass(0);
       }
       this.reportPasses(Number.MAX_SAFE_INTEGER, true);
       const passScores = this.opts.mode === 'section' ? [...this.passScores] : [];
-      this.result = { ...base, kind: 'rhythm', stats: rhythm.stats(), passScores, toleranceMs: rhythm.toleranceMs };
+      this.result = {
+        ...base,
+        kind: 'rhythm',
+        stats: rhythm.stats(),
+        passScores,
+        toleranceMs: rhythm.toleranceMs,
+        bestStreak: rhythm.bestStreak,
+        completionPct,
+        overallAccuracy: rhythm.overallAccuracy(),
+        timingAccuracy: rhythm.timingAccuracy(),
+      };
     }
     this.status = 'finished';
     this.target = EMPTY;
+    this.upcoming = EMPTY;
+    this.wrongFlash = EMPTY;
     this.targetKeys = [];
+    this.upcomingKeys = [];
     this.clearDemo();
     this.countIn = null;
     this.emit();
@@ -742,6 +968,21 @@ export class PracticeSession {
   private buildSnapshot(): SessionSnapshot {
     const waitStats = this.wait?.stats();
     const rhythmStats = this.rhythm?.stats();
+    const streak = this.wait ? this.wait.currentStreak : (this.rhythm?.currentStreak ?? 0);
+    const bestStreak = this.wait ? this.wait.bestStreak : (this.rhythm?.bestStreak ?? 0);
+    const overallAccuracy = this.wait ? (waitStats?.accuracy ?? null) : (this.rhythm?.overallAccuracy() ?? null);
+    const timingAccuracy = this.rhythm ? this.rhythm.timingAccuracy() : null;
+    let completionPct = 0;
+    if (this.status === 'finished' && this.result?.completionPct !== undefined) {
+      completionPct = this.result.completionPct;
+    } else if (this.opts.mode === 'wait') {
+      completionPct = this.wait?.completionPct ?? 0;
+    } else if (this.opts.mode === 'listen') {
+      const span = Math.max(1, this.range.end - this.range.start);
+      completionPct = Math.max(0, Math.min(100, Math.round((((this.cursor ?? this.range.start) - this.range.start) / span) * 100)));
+    } else if (rhythmStats) {
+      completionPct = rhythmStats.expected > 0 ? Math.round(((rhythmStats.hits + rhythmStats.missed) / rhythmStats.expected) * 100) : 0;
+    }
     return {
       status: this.status,
       options: this.opts,
@@ -752,14 +993,22 @@ export class PracticeSession {
       stepCount: this.steps.length,
       currentMeasure: measureAtTick(this.arrangement, this.cursor ?? this.range.start),
       targetEvents: this.target,
+      upcomingEvents: this.upcoming,
+      wrongFlashEvents: this.wrongFlash,
       demoEvents: this.demo,
       hitEvents: new Set(this.hit),
       missedEvents: new Set(this.missed),
       targetKeys: this.targetKeys,
+      upcomingKeys: this.upcomingKeys,
       demoKeys: this.demoKeys,
       keyFeedback: new Map(this.keyFeedback),
       feedback: this.feedback,
       toleranceMs: this.rhythm?.toleranceMs ?? this.toleranceMs(),
+      streak,
+      bestStreak,
+      completionPct,
+      overallAccuracy,
+      timingAccuracy,
       live: {
         correct: waitStats?.correctPresses ?? 0,
         wrong: waitStats?.wrongPresses ?? 0,

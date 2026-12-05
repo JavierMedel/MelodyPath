@@ -6,11 +6,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { audio } from './audio/engine';
 import { Icon, type IconName } from './components/Icon';
 import { Notice } from './components/ui';
-import { keyboardPiano, midi } from './input/devices';
+import { keyboardPiano, microphone, midi } from './input/devices';
 import { inputRouter } from './input/inputRouter';
 import { useSystemReducedMotion } from './lib/motion';
+import { dailyGoalStatus } from './lib/gamification';
 import { applyUpdate, dismissOfflineReady, dismissUpdate, usePwaStatus } from './lib/pwa';
 import { navigate, useRoute, type Route } from './lib/router';
+import { useResolvedTheme } from './lib/theme';
 import { Link } from './components/Link';
 import { CreditsPage } from './pages/CreditsPage';
 import { FreePlayPage } from './pages/FreePlayPage';
@@ -19,6 +21,7 @@ import { LearnPage } from './pages/LearnPage';
 import { LessonExercisePage } from './pages/LessonExercisePage';
 import { LessonPage } from './pages/LessonPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { PracticeHubPage } from './pages/PracticeHubPage';
 import { PracticePage } from './pages/PracticePage';
 import { ProgressPage } from './pages/ProgressPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -27,14 +30,13 @@ import { SongsPage } from './pages/SongsPage';
 import { WelcomePage } from './pages/WelcomePage';
 import { store, useAppState, useStoreMeta } from './state/store';
 
-type NavId = 'home' | 'learn' | 'songs' | 'progress' | 'settings';
+type NavId = 'learn' | 'songs' | 'practice' | 'profile';
 
 const NAV: { id: NavId; to: string; label: string; icon: IconName }[] = [
-  { id: 'home', to: '/', label: 'Home', icon: 'home' },
-  { id: 'learn', to: '/learn', label: 'Learn', icon: 'learn' },
+  { id: 'learn', to: '/', label: 'Learn', icon: 'learn' },
   { id: 'songs', to: '/songs', label: 'Songs', icon: 'songs' },
-  { id: 'progress', to: '/progress', label: 'Progress', icon: 'progress' },
-  { id: 'settings', to: '/settings', label: 'Settings', icon: 'sliders' },
+  { id: 'practice', to: '/practice', label: 'Practice', icon: 'piano' },
+  { id: 'profile', to: '/progress', label: 'Profile', icon: 'user' },
 ];
 
 interface Screen {
@@ -51,7 +53,7 @@ function screenFor(route: Route): Screen {
   const notFound = screen(null, <NotFoundPage />);
   switch (section) {
     case undefined:
-      return screen('home', <HomePage />);
+      return screen('learn', <HomePage />);
     case 'welcome':
       return id ? notFound : screen(null, <WelcomePage />, true);
     case 'learn':
@@ -62,15 +64,17 @@ function screenFor(route: Route): Screen {
       if (!id) return screen('songs', <SongsPage />);
       return sub ? notFound : screen('songs', <SongDetailPage songId={id} />);
     case 'practice':
-      return id && !sub ? screen('songs', <PracticePage arrangementId={id} query={route.query} />, true) : notFound;
+      if (!id) return screen('practice', <PracticeHubPage />);
+      return !sub ? screen('practice', <PracticePage arrangementId={id} query={route.query} />, true) : notFound;
     case 'free-play':
-      return id ? notFound : screen(null, <FreePlayPage />);
+      return id ? notFound : screen('practice', <FreePlayPage />);
+    case 'profile':
     case 'progress':
-      return id ? notFound : screen('progress', <ProgressPage />);
+      return id ? notFound : screen('profile', <ProgressPage />);
     case 'settings':
-      return id ? notFound : screen('settings', <SettingsPage />);
+      return id ? notFound : screen('profile', <SettingsPage />);
     case 'credits':
-      return id ? notFound : screen(null, <CreditsPage />);
+      return id ? notFound : screen('profile', <CreditsPage />);
     default:
       return notFound;
   }
@@ -80,10 +84,13 @@ const UNLOCK_EVENTS = ['pointerup', 'touchend', 'click', 'keydown'] as const;
 
 export function App() {
   const route = useRoute();
-  const { settings, onboarding } = useAppState();
+  const { settings, onboarding, progress } = useAppState();
   const meta = useStoreMeta();
   const pwa = usePwaStatus();
   const systemReducedMotion = useSystemReducedMotion();
+  const resolvedTheme = useResolvedTheme(settings.theme);
+  const dailyGoal = dailyGoalStatus(progress, settings);
+  const goalDoneMin = Math.floor(dailyGoal.todayMs / 60_000);
   const mainRef = useRef<HTMLElement>(null);
   const lastPath = useRef(route.path);
   const [soundInterrupted, setSoundInterrupted] = useState(false);
@@ -108,6 +115,10 @@ export function App() {
   useEffect(() => {
     inputRouter.midiSound = settings.midiSound;
   }, [settings.midiSound]);
+
+  useEffect(() => {
+    microphone.setSensitivity(settings.micSensitivity);
+  }, [settings.micSensitivity]);
 
   useEffect(() => {
     audio.setInstrumentVolume(settings.instrumentVolume);
@@ -159,9 +170,14 @@ export function App() {
   // ----- display preferences ---------------------------------------------
   useEffect(() => {
     const root = document.documentElement;
+    root.dataset.theme = resolvedTheme;
     root.classList.toggle('high-contrast', settings.highContrast);
     root.classList.toggle('reduce-motion', settings.motion === 'reduce' || systemReducedMotion);
-  }, [settings.highContrast, settings.motion, systemReducedMotion]);
+  }, [resolvedTheme, settings.highContrast, settings.motion, systemReducedMotion]);
+
+  const toggleTheme = () => {
+    store.updateSettings({ theme: resolvedTheme === 'dark' ? 'light' : 'dark' });
+  };
 
   // ----- focus management on navigation ------------------------------------
   const path = firstRun ? '/welcome' : route.path;
@@ -257,24 +273,54 @@ export function App() {
           ))}
         </ul>
         <div className="nav-footer">
-          <ul className="nav-secondary">
-            <li>
-              <Link to="/free-play" className="nav-link" aria-current={route.path === '/free-play' ? 'page' : undefined}>
-                <Icon name="piano" />
-                <span>Free play</span>
-              </Link>
-            </li>
-            <li>
-              <Link to="/credits" className="nav-link" aria-current={route.path === '/credits' ? 'page' : undefined}>
-                <Icon name="info" />
-                <span>Music credits</span>
-              </Link>
-            </li>
-          </ul>
-          <p>Progress is stored on this device only.</p>
+          <Link to="/progress" className="nav-goal-mini" aria-label="Daily practice goal progress">
+            <div className="nav-goal-mini-head">
+              <span>Daily goal</span>
+              <span>
+                {goalDoneMin}/{settings.dailyGoalMinutes}m
+              </span>
+            </div>
+            <div className={`progress progress-sm${dailyGoal.met ? ' progress-green' : ''}`}>
+              <span style={{ width: `${dailyGoal.percent}%` }} />
+            </div>
+          </Link>
+          <div className="nav-theme-row">
+            <span>{resolvedTheme === 'dark' ? 'Dark theme' : 'Light theme'}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-icon"
+              onClick={toggleTheme}
+              aria-label={resolvedTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={resolvedTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            >
+              <Icon name={resolvedTheme === 'dark' ? 'sun' : 'moon'} />
+            </button>
+          </div>
+          <p style={{ margin: 0 }}>Stored locally on this device.</p>
         </div>
       </nav>
       <main id="main" ref={mainRef} tabIndex={-1} className="app-main">
+        {!screen.focus ? (
+          <div className="mobile-topbar">
+            <Link to="/" className="brand" aria-label="MelodyPath – home">
+              <Icon name="logo" />
+              <span>MelodyPath</span>
+            </Link>
+            <div className="mobile-topbar-actions">
+              <Link to="/progress" className="badge badge-amber" aria-label="Daily goal progress">
+                {goalDoneMin}/{settings.dailyGoalMinutes}m
+              </Link>
+              <button
+                type="button"
+                className="btn btn-sm btn-icon"
+                onClick={toggleTheme}
+                aria-label={resolvedTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              >
+                <Icon name={resolvedTheme === 'dark' ? 'sun' : 'moon'} />
+              </button>
+            </div>
+          </div>
+        ) : null}
         {notices.length > 0 ? <div className="notices">{notices}</div> : null}
         <PageFrame key={path}>{screen.element}</PageFrame>
       </main>

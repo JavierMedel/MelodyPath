@@ -110,6 +110,7 @@ export const preludeInEMinor: Song = {
   composerDates: '1810–1849',
   work: '24 Preludes, Op. 28: No. 4 in E minor',
   year: '1838–1839',
+  genre: 'romantic',
   about:
     'Written during Chopin’s bleak winter on Majorca in 1838–1839, this short prelude is one of the 24 Preludes, Op. 28 – one in every major and minor key. A quiet, singing right-hand melody hovers over left-hand chords that sink slowly, half a step at a time, until a sudden climax in measure 17 and a silent pause before the closing chords. At Chopin’s request it was played on the organ at his funeral in Paris.',
   rights: {

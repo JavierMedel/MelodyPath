@@ -11,8 +11,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { audio } from '../../audio/engine';
 import type { Suggestion } from '../../engine/feedback';
-import { PracticeSession, type PracticeMode, type PracticeOptions, type SessionResult, type SessionSnapshot } from '../../engine/session';
-import { useComputerKeyboardBase } from '../../input/devices';
+import { PracticeSession, MODE_LABELS, type PracticeMode, type PracticeOptions, type SessionResult, type SessionSnapshot } from '../../engine/session';
+import { microphone, midi, useComputerKeyboardBase, useMicStatus, useMidiStatus } from '../../input/devices';
 import { inputRouter, useInputActivity } from '../../input/inputRouter';
 import { useReducedMotion } from '../../lib/motion';
 import { PORTRAIT_TOUCH, useMediaQuery } from '../../lib/media';
@@ -24,9 +24,10 @@ import { store, useSettings } from '../../state/store';
 import { Icon } from '../Icon';
 import { KeyboardPanel } from '../KeyboardPanel';
 import { ScoreView, type ScoreHandle } from '../ScoreView';
+import { ScrollingScoreView } from '../ScrollingScoreView';
 import { Notice, ProgressBar } from '../ui';
 import { InputIndicator } from './InputIndicator';
-import { ALL_MODES, HAND_LABELS, countInBarBeat, isRecordable, isWholePiece, measureName, rangeLabel, type ResumePoint } from './model';
+import { ALL_MODES, HAND_LABELS, countInBarBeat, isRecordable, isWholePiece, measureName, rangeLabel, speedPercent, type ResumePoint } from './model';
 import { OptionsDialog } from './OptionsDialog';
 import { PracticeToolbar } from './PracticeToolbar';
 import { RangeDialog } from './RangeDialog';
@@ -155,12 +156,15 @@ function statusLine(snap: SessionSnapshot, arr: Arrangement, hintsHidden: boolea
     case 'count-in':
       return 'Count-in – get ready';
     case 'playing':
-      if (o.mode === 'listen') return `Listening · ${measure}`;
+      if (o.mode === 'listen') return `Listening · ${measure}${o.loopListen || o.loopSection ? ' · looping' : ''}`;
       if (o.mode === 'section') return `${measure} · repetition ${snap.pass + 1}${o.repeats === null ? '' : ` of ${o.repeats}`}`;
+      if (o.mode === 'rhythm' && o.loopSection) return `${measure} · loop pass ${snap.pass + 1}`;
       return measure;
-    case 'waiting':
-      if (hintsHidden) return 'Read the highlighted note in the music, then play it';
-      return snap.targetKeys.length > 1 ? `Play the ${snap.targetKeys.length} highlighted notes together` : 'Play the highlighted note';
+    case 'waiting': {
+      const passPrefix = o.loopSection && snap.pass > 0 ? `Pass ${snap.pass + 1} · ` : '';
+      if (hintsHidden) return `${passPrefix}Read the highlighted note in the music, then play it`;
+      return `${passPrefix}${snap.targetKeys.length > 1 ? `Play the ${snap.targetKeys.length} highlighted notes together` : 'Play the highlighted note'}`;
+    }
     case 'paused':
       return 'Paused';
     case 'finished':
@@ -190,11 +194,18 @@ function Workspace({
   const reduceMotion = useReducedMotion();
   const { lastSource } = useInputActivity();
   const keyboardBase = useComputerKeyboardBase();
+  const micStatus = useMicStatus();
+  const midiStatus = useMidiStatus();
+  const workspaceRef = useRef<HTMLDivElement>(null);
   const scoreRef = useRef<ScoreHandle>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const playRef = useRef<HTMLButtonElement>(null);
   const [dialog, setDialog] = useState<'range' | 'options' | null>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [immersive, setImmersive] = useState(false);
   const [audioProblem, setAudioProblem] = useState<string | null>(null);
+  const [dismissedMicErr, setDismissedMicErr] = useState<string | null>(null);
+  const [dismissedMidiErr, setDismissedMidiErr] = useState<string | null>(null);
   const [showResume, setShowResume] = useState(Boolean(resume));
   const portraitTouch = useMediaQuery(PORTRAIT_TOUCH);
   const [rotateTipHidden, setRotateTipHidden] = useState(rotateTipDismissed);
@@ -206,25 +217,61 @@ function Workspace({
   const status = snap.status;
   const running = status === 'count-in' || status === 'playing' || status === 'waiting';
   const lastMeasure = arrangement.measures.length - 1;
+  const isScrollView = settings.scoreView === 'scroll';
+
+  // Sync browser Fullscreen state back into React when user exits via Escape.
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) setImmersive(false);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    const next = !immersive;
+    const el = workspaceRef.current;
+    if (next) {
+      setImmersive(true);
+      setToolsOpen(false);
+      if (el && typeof el.requestFullscreen === 'function' && !document.fullscreenElement) {
+        try {
+          await el.requestFullscreen();
+        } catch {
+          // Browser denied or unsupported — CSS immersive mode still applies cleanly.
+        }
+      }
+    } else {
+      setImmersive(false);
+      if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+        try {
+          await document.exitFullscreen();
+        } catch {
+          // Ignore exit errors.
+        }
+      }
+    }
+  };
 
   // One animation-frame loop while a run is active: advances time-based
-  // evaluation and moves the score cursor without re-rendering React.
+  // evaluation and moves the score playhead/cursor without re-rendering React.
   useEffect(() => {
     if (!running) return;
     let raf = 0;
     const loop = () => {
       session.frame();
-      scoreRef.current?.setCursor(session.cursorTick());
+      scoreRef.current?.setCursor(isScrollView ? session.scrollTick() : session.cursorTick());
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [session, running]);
+  }, [session, running, isScrollView]);
 
   useLayoutEffect(() => {
     if (running) return;
-    scoreRef.current?.setCursor(status === 'finished' ? null : session.cursorTick());
-  }, [session, running, status, snap]);
+    const tick = status === 'finished' ? null : isScrollView ? session.scrollTick() : session.cursorTick();
+    scoreRef.current?.setCursor(tick);
+  }, [session, running, status, snap, isScrollView]);
 
   useEffect(() => {
     if (snap.result) deliver(snap.result, false);
@@ -305,7 +352,7 @@ function Workspace({
     const keys = (Object.keys(patch) as (keyof PracticeOptions)[]).filter((k) => patch[k] !== currentOptions[k]);
     if (keys.length === 0) return;
     const live: (keyof PracticeOptions)[] =
-      currentOptions.mode === 'wait' ? ['tempoBpm', 'metronome', 'playOtherHand'] : ['tempoBpm', 'metronome'];
+      currentOptions.mode === 'wait' ? ['tempoBpm', 'metronome', 'playOtherHand', 'loopSection'] : ['tempoBpm', 'metronome'];
     // Changing anything else ends the current run – keep its practice time.
     if (!keys.every((k) => live.includes(k))) finalizeRun(session, deliver);
     session.setOptions(patch);
@@ -381,8 +428,10 @@ function Workspace({
 
   // ------------------------------------------------------------ derived view
 
-  const hintsHidden = opts.mode === 'wait' && keyHints === 'after-mistake' && revealStep !== snap.stepIndex;
+  const hintsHidden =
+    !settings.showVisualHints || (opts.mode === 'wait' && keyHints === 'after-mistake' && revealStep !== snap.stepIndex);
   const targetKeys = useMemo(() => new Set(snap.targetKeys), [snap.targetKeys]);
+  const upcomingKeys = useMemo(() => new Set(snap.upcomingKeys), [snap.upcomingKeys]);
   const demoKeys = useMemo(() => new Set(snap.demoKeys), [snap.demoKeys]);
   const keyboardRange = useMemo<readonly [number, number]>(() => {
     const span = pitchSpan(arrangement);
@@ -413,9 +462,15 @@ function Workspace({
   const announcement =
     status === 'count-in' ? 'Count-in' : status === 'playing' ? (opts.mode === 'listen' ? 'Playing' : 'Play now') : status === 'waiting' ? 'Your turn' : status === 'paused' ? 'Paused' : '';
   const feedback = snap.feedback;
+  const tempoPct = speedPercent(arrangement, opts.tempoBpm);
+  const customToolCount =
+    (tempoPct !== 100 ? 1 : 0) +
+    (opts.hands !== 'both' && handOptions(arrangement).length > 1 ? 1 : 0) +
+    (opts.loopSection || (opts.mode === 'listen' && opts.loopListen) ? 1 : 0) +
+    (!isWholePiece(arrangement, opts.fromMeasure, opts.toMeasure) ? 1 : 0);
 
   return (
-    <div className="workspace">
+    <div ref={workspaceRef} className={`workspace${immersive ? ' is-immersive' : ''}`}>
       <header className="ws-header">
         <Link to={backTo} className="btn btn-ghost btn-icon" aria-label={`Back to ${backLabel}`} title={`Back to ${backLabel}`}>
           <Icon name="chevronLeft" />
@@ -426,8 +481,75 @@ function Workspace({
           </h1>
           {subtitle ? <p>{subtitle}</p> : null}
         </div>
+        <div className="ws-quick-pills">
+          <button
+            type="button"
+            className="ws-pill-btn"
+            onClick={() => setToolsOpen((v) => !v)}
+            title="Open practice tools to change mode, tempo, hands, or looping"
+          >
+            <span className="ws-pill-mode">{MODE_LABELS[opts.mode]}</span>
+            <span className="ws-pill-sep" aria-hidden="true">·</span>
+            <span className="ws-pill-tempo">{tempoPct}% ({opts.tempoBpm} BPM)</span>
+          </button>
+        </div>
         <div className="ws-header-actions">
           <InputIndicator />
+          {midi.supported ? (
+            <button
+              type="button"
+              className={`btn btn-sm ${midiStatus.state === 'ready' ? 'btn-primary' : 'btn-ghost'}`}
+              aria-pressed={midiStatus.state === 'ready'}
+              disabled={midiStatus.state === 'requesting'}
+              title={midiStatus.message}
+              onClick={() => {
+                setDismissedMidiErr(null);
+                if (midiStatus.state === 'ready') midi.disconnect();
+                else void midi.connect();
+              }}
+            >
+              <Icon name="midi" size={16} />
+              <span className="toolbar-label">{midiStatus.state === 'ready' ? 'MIDI on' : 'MIDI'}</span>
+            </button>
+          ) : null}
+          {microphone.supported ? (
+            <button
+              type="button"
+              className={`btn btn-sm ${micStatus.state === 'listening' ? 'btn-primary' : 'btn-ghost'}`}
+              aria-pressed={micStatus.state === 'listening'}
+              disabled={micStatus.state === 'requesting'}
+              title={micStatus.message}
+              onClick={() => {
+                setDismissedMicErr(null);
+                if (micStatus.state === 'listening') microphone.disconnect();
+                else void microphone.connect();
+              }}
+            >
+              <Icon name={micStatus.state === 'listening' ? 'mic' : 'micOff'} size={16} />
+              <span className="toolbar-label">{micStatus.state === 'listening' ? 'Mic on' : 'Mic'}</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className={`btn btn-sm ${toolsOpen ? 'btn-primary' : ''}`}
+            aria-expanded={toolsOpen}
+            aria-controls="ws-tools-drawer"
+            onClick={() => setToolsOpen((v) => !v)}
+            title={toolsOpen ? 'Hide practice tools' : 'Show practice tools (mode, speed, hands, loop, metronome)'}
+          >
+            <Icon name="sliders" size={16} />
+            <span className="toolbar-label">Tools{customToolCount > 0 ? ` (${customToolCount})` : ''}</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-icon btn-ghost"
+            aria-pressed={immersive}
+            aria-label={immersive ? 'Exit full-screen mode' : 'Enter full-screen mode'}
+            title={immersive ? 'Exit full-screen mode' : 'Full-screen focus mode'}
+            onClick={() => void toggleFullscreen()}
+          >
+            <Icon name={immersive ? 'compress' : 'expand'} />
+          </button>
           <button
             type="button"
             className="btn btn-icon btn-ghost"
@@ -441,22 +563,40 @@ function Workspace({
         </div>
       </header>
 
-      <PracticeToolbar
-        arrangement={arrangement}
-        options={opts}
-        modes={modes}
-        lockedHands={lockedHands}
-        onMode={changeMode}
-        onChange={applyOptions}
-        onOpenRange={() => setDialog('range')}
-        onOpenOptions={() => setDialog('options')}
-      />
+      {toolsOpen ? (
+        <div id="ws-tools-drawer" className="ws-tools-drawer">
+          <PracticeToolbar
+            arrangement={arrangement}
+            options={opts}
+            modes={modes}
+            lockedHands={lockedHands}
+            scoreView={settings.scoreView}
+            showVisualHints={settings.showVisualHints}
+            onMode={changeMode}
+            onChange={applyOptions}
+            onScoreView={(scoreView) => store.updateSettings({ scoreView })}
+            onToggleHints={() => store.updateSettings({ showVisualHints: !settings.showVisualHints })}
+            onOpenRange={() => setDialog('range')}
+            onOpenOptions={() => setDialog('options')}
+          />
+        </div>
+      ) : null}
 
       <div className="ws-body">
         <div className="ws-score" ref={scrollRef}>
           {audioProblem ? (
             <Notice tone="error" onDismiss={() => setAudioProblem(null)}>
               <p>{audioProblem}</p>
+            </Notice>
+          ) : null}
+          {(midiStatus.state === 'denied' || midiStatus.state === 'error') && dismissedMidiErr !== midiStatus.message ? (
+            <Notice tone="warn" onDismiss={() => setDismissedMidiErr(midiStatus.message)}>
+              <p>{midiStatus.message}</p>
+            </Notice>
+          ) : null}
+          {(micStatus.state === 'denied' || micStatus.state === 'error') && dismissedMicErr !== micStatus.message ? (
+            <Notice tone="warn" onDismiss={() => setDismissedMicErr(micStatus.message)}>
+              <p>{micStatus.message}</p>
             </Notice>
           ) : null}
           {portraitTouch && !rotateTipHidden && status === 'ready' ? (
@@ -528,22 +668,50 @@ function Workspace({
               </p>
             </div>
           ) : null}
-          <ScoreView
-            ref={scoreRef}
-            arrangement={arrangement}
-            scale={settings.notationScale}
-            showFingering={settings.showFingering}
-            showNoteNames={settings.showNoteNames && keyHints !== 'after-mistake'}
-            target={snap.targetEvents}
-            demo={snap.demoEvents}
-            hit={snap.hitEvents}
-            missed={snap.missedEvents}
-            range={scoreRange}
-            currentMeasure={status === 'ready' || status === 'finished' ? null : snap.currentMeasure}
-            onMeasureTap={onMeasureTap}
-            scrollRef={scrollRef}
-            reduceMotion={reduceMotion}
-          />
+          {isScrollView ? (
+            <ScrollingScoreView
+              ref={scoreRef}
+              arrangement={arrangement}
+              scale={settings.notationScale}
+              showFingering={settings.showFingering}
+              showNoteNames={settings.showNoteNames && keyHints !== 'after-mistake'}
+              activeHands={opts.hands}
+              showVisualHints={settings.showVisualHints}
+              smoothStep={opts.mode === 'wait'}
+              playing={running}
+              target={snap.targetEvents}
+              upcoming={snap.upcomingEvents}
+              demo={snap.demoEvents}
+              hit={snap.hitEvents}
+              missed={snap.missedEvents}
+              wrongFlash={snap.wrongFlashEvents}
+              range={scoreRange}
+              currentMeasure={status === 'ready' || status === 'finished' ? null : snap.currentMeasure}
+              onMeasureTap={onMeasureTap}
+              reduceMotion={reduceMotion}
+            />
+          ) : (
+            <ScoreView
+              ref={scoreRef}
+              arrangement={arrangement}
+              scale={settings.notationScale}
+              showFingering={settings.showFingering}
+              showNoteNames={settings.showNoteNames && keyHints !== 'after-mistake'}
+              activeHands={opts.hands}
+              showVisualHints={settings.showVisualHints}
+              target={snap.targetEvents}
+              upcoming={snap.upcomingEvents}
+              demo={snap.demoEvents}
+              hit={snap.hitEvents}
+              missed={snap.missedEvents}
+              wrongFlash={snap.wrongFlashEvents}
+              range={scoreRange}
+              currentMeasure={status === 'ready' || status === 'finished' ? null : snap.currentMeasure}
+              onMeasureTap={onMeasureTap}
+              scrollRef={scrollRef}
+              reduceMotion={reduceMotion}
+            />
+          )}
         </div>
         {snap.countIn ? (
           <div className="countin" aria-hidden="true">
@@ -602,18 +770,28 @@ function Workspace({
           <div className="ws-live">
             <span className="ok">✓ {snap.live.correct} correct</span>
             <span className="bad">✗ {snap.live.wrong} wrong</span>
-            <span>
-              Step {Math.min(snap.stepIndex + 1, Math.max(1, snap.stepCount))} of {snap.stepCount}
-            </span>
+            {snap.overallAccuracy !== null ? <span>{Math.round(snap.overallAccuracy * 100)}% acc</span> : null}
+            {snap.streak > 0 ? (
+              <span className="streak" title={`Longest streak: ${snap.bestStreak}`}>
+                <Icon name="flame" size={14} /> {snap.streak}
+              </span>
+            ) : null}
+            <span>{Math.round(snap.completionPct)}%</span>
           </div>
         ) : opts.mode !== 'listen' ? (
           <div className="ws-live">
-            <span className="ok">✓ {snap.live.hits} in time</span>
-            <span>{snap.live.missed} missed</span>
-            <span className="bad">{snap.live.extras} extra</span>
-            <span>±{snap.toleranceMs} ms</span>
+            <span className="ok">✓ {snap.live.hits} hit</span>
+            <span className="bad">{snap.live.missed} missed</span>
+            {snap.live.extras > 0 ? <span className="bad">{snap.live.extras} extra</span> : null}
+            {snap.timingAccuracy !== null ? <span>Timing {Math.round(snap.timingAccuracy * 100)}%</span> : null}
+            {snap.streak > 0 ? (
+              <span className="streak" title={`Longest streak: ${snap.bestStreak}`}>
+                <Icon name="flame" size={14} /> {snap.streak}
+              </span>
+            ) : null}
+            <span>{Math.round(snap.completionPct)}%</span>
             {opts.mode === 'section' && snap.passScores.length > 0 ? (
-              <span>Repetitions: {snap.passScores.map((p) => (p === null ? '–' : p)).join(' → ')}</span>
+              <span>Reps: {snap.passScores.map((p) => (p === null ? '–' : p)).join(' → ')}</span>
             ) : null}
           </div>
         ) : null}
@@ -626,6 +804,7 @@ function Workspace({
         <KeyboardPanel
           range={keyboardRange}
           targets={hintsHidden ? undefined : targetKeys}
+          upcoming={hintsHidden ? undefined : upcomingKeys}
           demo={demoKeys}
           feedback={snap.keyFeedback}
           labels={settings.keyLabels}

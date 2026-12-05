@@ -157,7 +157,7 @@ export class AppStore {
     const r = input.result;
     const now = new Date().toISOString();
     const score = r.kind === 'rhythm' ? r.stats.score : null;
-    const accuracy = r.kind === 'wait' ? r.stats.accuracy : null;
+    const accuracy = r.kind === 'wait' ? r.stats.accuracy : (r.overallAccuracy ?? null);
     const record: SessionRecord = {
       id: newId(),
       endedAt: now,
@@ -171,6 +171,9 @@ export class AppStore {
       score,
       accuracy,
     };
+    if (r.bestStreak !== undefined) record.bestStreak = r.bestStreak;
+    if (r.completionPct !== undefined) record.completionPct = r.completionPct;
+    if (r.timingAccuracy !== undefined) record.timingAccuracy = r.timingAccuracy;
     let progress = this.withSession(record, r.activeMs);
     if (input.arrangementId) {
       const id = input.arrangementId;
@@ -221,7 +224,17 @@ export class AppStore {
   /** Lesson exercise attempt. `passed` marks the lesson complete. */
   recordLessonAttempt(
     lessonId: string,
-    outcome: { passed: boolean; accuracy?: number | null; score?: number | null; selfReported?: boolean; activeMs?: number; title?: string },
+    outcome: {
+      passed: boolean;
+      accuracy?: number | null;
+      score?: number | null;
+      bestStreak?: number;
+      completionPct?: number;
+      timingAccuracy?: number | null;
+      selfReported?: boolean;
+      activeMs?: number;
+      title?: string;
+    },
   ): void {
     const p = this.state.progress;
     const prev: LessonRecord | undefined = p.lessons[lessonId];
@@ -248,6 +261,9 @@ export class AppStore {
         score: outcome.score ?? null,
         accuracy: outcome.accuracy ?? null,
       };
+      if (outcome.bestStreak !== undefined) record.bestStreak = outcome.bestStreak;
+      if (outcome.completionPct !== undefined) record.completionPct = outcome.completionPct;
+      if (outcome.timingAccuracy !== undefined) record.timingAccuracy = outcome.timingAccuracy;
       this.state = { ...this.state, progress };
       progress = this.withSession(record, outcome.activeMs);
       progress = { ...progress, lessons: { ...progress.lessons, [lessonId]: rec } };

@@ -16,14 +16,14 @@ import {
 
 describe('song filters in the URL', () => {
   it('falls back to the defaults for anything it does not recognise', () => {
-    const query = new URLSearchParams('difficulty=9&skill=cooking&hands=three&status=done&favourites=yes&sort=random');
+    const query = new URLSearchParams('genre=heavy-metal&difficulty=9&skill=cooking&hands=three&status=done&favourites=yes&sort=random');
     expect(parseSongFilters(query)).toEqual(DEFAULT_SONG_FILTERS);
     expect(parseSongFilters(new URLSearchParams('difficulty=2.5')).difficulty).toBeNull();
     expect(parseSongFilters(new URLSearchParams(`q=${'a'.repeat(500)}`)).q).toHaveLength(100);
   });
 
   it('round-trips through the query string', () => {
-    const filters: SongFilters = { q: 'für elise', difficulty: 2, skill: 'chords', hands: 'both', status: 'practised', favourites: true, sort: 'difficulty' };
+    const filters: SongFilters = { q: 'für elise', genre: 'classical', difficulty: 2, skill: 'chords', hands: 'both', status: 'practised', favourites: true, sort: 'difficulty' };
     expect(parseSongFilters(new URLSearchParams(songFiltersToQuery(filters)))).toEqual(filters);
     expect(songFiltersToQuery(DEFAULT_SONG_FILTERS)).toBe('');
     expect(songFiltersToQuery({ ...DEFAULT_SONG_FILTERS, q: '   ' })).toBe('');
@@ -31,6 +31,7 @@ describe('song filters in the URL', () => {
 
   it('isFiltered ignores the sort order and blank searches', () => {
     expect(isFiltered({ ...DEFAULT_SONG_FILTERS, sort: 'difficulty', q: '  ' })).toBe(false);
+    expect(isFiltered({ ...DEFAULT_SONG_FILTERS, genre: 'baroque' })).toBe(true);
     expect(isFiltered({ ...DEFAULT_SONG_FILTERS, favourites: true })).toBe(true);
     expect(isFiltered({ ...DEFAULT_SONG_FILTERS, hands: 'one' })).toBe(true);
   });
@@ -56,7 +57,7 @@ function variant(id: string, difficulty: Difficulty, skills: Skill[]): SongVaria
   };
 }
 
-function song(id: string, title: string, composer: string, work: string, variants: SongVariant[]): Song {
+function song(id: string, title: string, composer: string, work: string, variants: SongVariant[], genre?: Song['genre']): Song {
   return {
     id,
     title,
@@ -64,6 +65,7 @@ function song(id: string, title: string, composer: string, work: string, variant
     composerDates: '',
     work,
     year: '',
+    genre,
     about: '',
     rights: { composition: '', arrangement: '', references: [] },
     variants,
@@ -71,15 +73,15 @@ function song(id: string, title: string, composer: string, work: string, variant
 }
 
 const SONGS: Song[] = [
-  song('twinkle', 'Twinkle, Twinkle', 'Traditional', 'Ah! vous dirai-je, maman', [variant('twinkle.melody', 2, ['treble-clef'])]),
+  song('twinkle', 'Twinkle, Twinkle', 'Traditional', 'Ah! vous dirai-je, maman', [variant('twinkle.melody', 2, ['treble-clef'])], 'baroque'),
   song('ode', 'Ode to Joy', 'Ludwig van Beethoven', 'Symphony No. 9', [
     variant('ode.melody', 1, ['treble-clef']),
     variant('ode.both', 2, ['hands-together']),
-  ]),
+  ], 'classical'),
   song('elise', 'Für Elise', 'Ludwig van Beethoven', 'Bagatelle No. 25', [
     variant('elise.melody', 3, ['treble-clef']),
     variant('elise.both', 4, ['hands-together', 'chords']),
-  ]),
+  ], 'classical'),
 ];
 
 const HAND_COUNTS: Record<string, number> = { 'twinkle.melody': 1, 'ode.melody': 1, 'ode.both': 2, 'elise.melody': 1, 'elise.both': 2 };
@@ -115,9 +117,12 @@ describe('filterLibrary', () => {
     expect(titles({ skill: 'chords' })).toEqual(['Für Elise']);
   });
 
-  it('filters by favourites and progress status', () => {
+  it('filters by favourites, genre, and progress status', () => {
     const ctx = context({ ode: 'completed', elise: 'practised' }, ['twinkle', 'elise']);
     expect(titles({ favourites: true }, ctx)).toEqual(['Für Elise', 'Twinkle, Twinkle']);
+    expect(titles({ genre: 'classical' }, ctx)).toEqual(['Für Elise', 'Ode to Joy']);
+    expect(titles({ genre: 'baroque' }, ctx)).toEqual(['Twinkle, Twinkle']);
+    expect(titles({ genre: 'romantic' }, ctx)).toEqual([]);
     expect(titles({ status: 'new' }, ctx)).toEqual(['Twinkle, Twinkle']);
     expect(titles({ status: 'completed', favourites: true }, ctx)).toEqual([]);
   });

@@ -1,10 +1,11 @@
 import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { audio } from '../audio/engine';
 import { Icon } from '../components/Icon';
+import { ProfileSectionTabs } from '../components/SectionTabs';
 import { ConfirmDialog, Notice, PageTitle, SegmentedControl, SettingRow, Switch, type NoticeTone } from '../components/ui';
 import { MODE_LABELS } from '../engine/session';
 import { TOLERANCE_PRESETS, type ToleranceLevel } from '../engine/rhythm';
-import { keyboardPiano, midi, useComputerKeyboardBase, useMidiStatus } from '../input/devices';
+import { keyboardPiano, microphone, midi, useComputerKeyboardBase, useMicStatus, useMidiStatus } from '../input/devices';
 import { formatDateTime, localDateKey, plural } from '../lib/format';
 import { useSystemReducedMotion } from '../lib/motion';
 import { completedLessonCount } from '../lib/progress';
@@ -94,6 +95,7 @@ export function SettingsPage() {
 
   return (
     <div className="page settings-page">
+      <ProfileSectionTabs current="settings" />
       <header className="page-header">
         <PageTitle>Settings</PageTitle>
         <p className="lead">Changes are saved straight away on this device.</p>
@@ -184,6 +186,47 @@ export function SettingsPage() {
       </Section>
 
       <Section id="settings-display" title="Display">
+        <SettingRow
+          title="Theme"
+          hint="Switch between light paper, evening dark mode, or follow your device appearance."
+        >
+          {() => (
+            <SegmentedControl
+              label="Theme"
+              value={settings.theme}
+              options={[
+                { value: 'system', label: 'System' },
+                { value: 'light', label: 'Light' },
+                { value: 'dark', label: 'Dark' },
+              ]}
+              onChange={(theme) => update({ theme })}
+            />
+          )}
+        </SettingRow>
+        <SettingRow
+          title="Sheet music layout"
+          hint="Scrolling moves the music smoothly across a fixed playhead; Paged shows multiple lines at once."
+        >
+          {() => (
+            <SegmentedControl
+              label="Sheet music layout"
+              value={settings.scoreView}
+              options={[
+                { value: 'scroll', label: 'Scrolling' },
+                { value: 'page', label: 'Paged' },
+              ]}
+              onChange={(scoreView) => update({ scoreView })}
+            />
+          )}
+        </SettingRow>
+        <SettingRow
+          title="Visual hints"
+          hint="Highlights upcoming notes in blue and guides which keys to press on the on-screen piano."
+        >
+          {({ labelId, hintId }) => (
+            <Switch checked={settings.showVisualHints} labelledBy={labelId} describedBy={hintId} onChange={(showVisualHints) => update({ showVisualHints })} />
+          )}
+        </SettingRow>
         <SettingRow title="Labels on the keyboard" hint="Letters on the on-screen piano keys. Computer keys shows which key on your keyboard plays each note.">
           {() => (
             <SegmentedControl
@@ -272,16 +315,18 @@ export function SettingsPage() {
 
 function InputSection({ settings }: { settings: Settings }) {
   const midiStatus = useMidiStatus();
+  const micStatus = useMicStatus();
   const base = useComputerKeyboardBase();
   const connected = midiStatus.devices.filter((d) => d.connected);
   const canConnect = midiStatus.state === 'idle' || midiStatus.state === 'denied' || midiStatus.state === 'error';
+  const canConnectMic = micStatus.state === 'idle' || micStatus.state === 'denied' || micStatus.state === 'error';
   const hints = [...keyboardPiano.hints()].sort((a, b) => a[0] - b[0]);
 
   return (
     <Section
       id="settings-input"
       title="Input"
-      intro="You can always tap or click the on-screen keys. A computer keyboard or a MIDI piano keyboard work too, all at the same time."
+      intro="You can always tap or click the on-screen keys. A computer keyboard, a MIDI keyboard, or a microphone listening to an acoustic piano work too."
     >
       <SettingRow
         title="Play with the computer keyboard"
@@ -371,9 +416,71 @@ function InputSection({ settings }: { settings: Settings }) {
       <SettingRow title="Piano sound for MIDI notes" hint="Turn off if your keyboard makes its own sound, so you don’t hear every note twice.">
         {({ labelId, hintId }) => <Switch checked={settings.midiSound} labelledBy={labelId} describedBy={hintId} onChange={(midiSound) => update({ midiSound })} />}
       </SettingRow>
+
+      <div className="setting-row setting-row-block">
+        <div className="setting-text">
+          <h3 className="field-label">Acoustic piano microphone</h3>
+          <p className="field-hint" role="status">
+            {micStatus.message}
+          </p>
+        </div>
+        <div className="midi-controls">
+          {canConnectMic ? (
+            <button type="button" className="btn" onClick={() => void microphone.connect()}>
+              <Icon name="mic" />
+              {micStatus.state === 'idle' ? 'Enable microphone' : 'Try microphone again'}
+            </button>
+          ) : null}
+          {micStatus.state === 'requesting' ? (
+            <button type="button" className="btn" disabled>
+              Waiting for permission…
+            </button>
+          ) : null}
+          {micStatus.state === 'listening' ? (
+            <>
+              <div className="mic-meter" aria-label="Microphone input level">
+                <div className="mic-meter-fill" style={{ width: `${Math.round(micStatus.level * 100)}%` }} />
+              </div>
+              {micStatus.detectedNotes.length > 0 ? (
+                <span className="pill pill-accent">
+                  Hearing: {micStatus.detectedNotes.map((m) => midiName(m)).join(' + ')}
+                </span>
+              ) : null}
+              <button type="button" className="btn btn-ghost" onClick={() => microphone.disconnect()}>
+                <Icon name="micOff" />
+                Stop microphone
+              </button>
+            </>
+          ) : null}
+        </div>
+      </div>
+      <SettingRow
+        title="Microphone sensitivity"
+        hint="Lower this in noisy rooms; raise it if quiet acoustic notes are missed."
+      >
+        {({ labelId, hintId }) => (
+          <div className="range-field">
+            <input
+              type="range"
+              className="range"
+              min={10}
+              max={100}
+              step={5}
+              value={Math.round(settings.micSensitivity * 100)}
+              aria-labelledby={labelId}
+              aria-describedby={hintId}
+              aria-valuetext={`${Math.round(settings.micSensitivity * 100)}%`}
+              onChange={(e) => update({ micSensitivity: Number(e.target.value) / 100 })}
+            />
+            <span className="range-value" aria-hidden="true">
+              {Math.round(settings.micSensitivity * 100)}%
+            </span>
+          </div>
+        )}
+      </SettingRow>
       <p className="small muted">
-        MIDI works in Chrome and Edge on computers. Safari on iPad does not support Web MIDI, so on iPad use the on-screen keys. A microphone
-        cannot be used to listen to an acoustic piano in this version.
+        MIDI works in Chrome and Edge on computers. Acoustic microphone detection runs completely locally on your device — no audio is ever recorded or
+        sent anywhere.
       </p>
     </Section>
   );

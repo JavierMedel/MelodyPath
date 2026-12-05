@@ -98,6 +98,8 @@ export class RhythmEvaluator {
   private targets: TargetState[] = [];
   private extras: InputRecord[] = [];
   private tolMs: number;
+  private streak = 0;
+  private maxStreak = 0;
   private readonly anyPitch: boolean;
   private readonly timeOf: (target: RhythmTarget) => number;
 
@@ -109,6 +111,14 @@ export class RhythmEvaluator {
 
   get toleranceMs(): number {
     return this.tolMs;
+  }
+
+  get currentStreak(): number {
+    return this.streak;
+  }
+
+  get bestStreak(): number {
+    return this.maxStreak;
   }
 
   setTolerance(ms: number): void {
@@ -153,14 +163,18 @@ export class RhythmEvaluator {
       best.status = 'hit';
       best.credit = credit;
       best.errorMs = errorMs;
+      this.streak += 1;
+      if (this.streak > this.maxStreak) this.maxStreak = this.streak;
       const timing: Timing = abs <= half ? 'on-time' : errorMs < 0 ? 'early' : 'late';
       return { kind: 'hit', midi, target: best.target, errorMs, credit, timing };
     }
     if (nearestOther) {
+      this.streak = 0;
       this.extras.push({ pass: nearestOther.target.pass, kind: 'wrong-pitch', measure: nearestOther.target.measure });
       return { kind: 'wrong-pitch', midi, near: nearestOther.target };
     }
     if (!countExtras) return { kind: 'ignored', midi };
+    this.streak = 0;
     this.extras.push({ pass: currentPass, kind: 'extra', measure: null });
     return { kind: 'extra', midi };
   }
@@ -175,6 +189,7 @@ export class RhythmEvaluator {
         missed.push(s.target);
       }
     }
+    if (missed.length > 0) this.streak = 0;
     return missed;
   }
 
@@ -187,6 +202,7 @@ export class RhythmEvaluator {
         missed.push(s.target);
       }
     }
+    if (missed.length > 0) this.streak = 0;
     return missed;
   }
 
@@ -198,6 +214,19 @@ export class RhythmEvaluator {
   reset(): void {
     this.targets = [];
     this.extras = [];
+    this.streak = 0;
+    this.maxStreak = 0;
+  }
+
+  timingAccuracy(pass?: number): number | null {
+    const s = this.stats(pass);
+    return s.hits > 0 ? s.creditSum / s.hits : null;
+  }
+
+  overallAccuracy(pass?: number): number | null {
+    const s = this.stats(pass);
+    const denom = s.hits + s.missed + s.extras + s.wrongPitch;
+    return denom > 0 ? s.hits / denom : null;
   }
 
   passes(): number[] {

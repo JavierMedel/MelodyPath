@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { KeyboardPanel } from '../components/KeyboardPanel';
+import { PracticeSectionTabs } from '../components/SectionTabs';
 import { InputIndicator } from '../components/practice/InputIndicator';
 import { Switch } from '../components/ui';
 import { ActiveTimeTracker } from '../engine/activeTime';
-import { useComputerKeyboardBase } from '../input/devices';
+import { microphone, useComputerKeyboardBase, useMicStatus } from '../input/devices';
 import { inputRouter, useInputActivity } from '../input/inputRouter';
 import { useDocumentTitle } from '../lib/title';
 import { isBlackKey, midiName, midiNameBoth, MIDDLE_C, spellMidi } from '../music/pitch';
@@ -23,6 +24,7 @@ export function FreePlayPage() {
   const settings = useSettings();
   const { active } = useInputActivity();
   const keyboardBase = useComputerKeyboardBase();
+  const micStatus = useMicStatus();
   const [shown, setShown] = useState<number[]>([]);
   const [prevActive, setPrevActive] = useState(active);
   const [showStaff, setShowStaff] = useState(true);
@@ -72,6 +74,9 @@ export function FreePlayPage() {
 
   return (
     <div className="freeplay">
+      <div className="freeplay-nav-strip">
+        <PracticeSectionTabs current="free-play" />
+      </div>
       <div className="freeplay-top">
         <div>
           <h1 tabIndex={-1} data-page-title>
@@ -82,6 +87,18 @@ export function FreePlayPage() {
         <div className="freeplay-controls">
           <Switch checked={showStaff} onChange={setShowStaff} label="Show on the staff" />
           <InputIndicator />
+          {microphone.supported ? (
+            <button
+              type="button"
+              className={`btn btn-sm ${micStatus.state === 'listening' ? 'btn-primary' : 'btn-ghost'}`}
+              aria-pressed={micStatus.state === 'listening'}
+              onClick={() => (micStatus.state === 'listening' ? microphone.disconnect() : void microphone.connect())}
+              title={micStatus.message}
+            >
+              <Icon name={micStatus.state === 'listening' ? 'mic' : 'micOff'} size={16} />
+              <span>{micStatus.state === 'listening' ? 'Mic on' : 'Mic'}</span>
+            </button>
+          ) : null}
           <button
             type="button"
             className="btn btn-icon btn-ghost"

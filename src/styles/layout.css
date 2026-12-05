@@ -129,29 +129,89 @@ main:focus {
 
   .nav-footer {
     margin-top: auto;
-    padding: 0 10px;
-    font-size: 0.8rem;
+    padding: 12px 6px 0;
+    border-top: 1px solid var(--border);
+    display: grid;
+    gap: 12px;
+    font-size: 0.82rem;
     color: var(--ink-muted);
   }
 
-  .nav-footer .nav-secondary {
-    flex-direction: column;
-    gap: 2px;
-    margin: 0 -10px 12px;
+  .nav-goal-mini {
+    display: grid;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--paper-2);
+    border: 1px solid var(--border);
+    text-decoration: none;
+    color: inherit;
+    transition: border-color 0.15s ease;
   }
 
-  .nav-secondary .nav-link {
-    padding: 6px 14px;
-    font-size: 0.9rem;
+  .nav-goal-mini:hover {
+    border-color: var(--border-strong);
+    color: inherit;
   }
 
-  .nav-secondary .nav-link svg {
-    width: 20px;
-    height: 20px;
+  .nav-goal-mini-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-weight: 600;
+    color: var(--navy);
+    font-size: 0.82rem;
+  }
+
+  .nav-theme-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 4px;
   }
 
   .nav-footer a {
     color: var(--ink-muted);
+  }
+}
+
+/* Mobile top utility bar for quick Home/Theme access on narrow screens */
+.mobile-topbar {
+  display: none;
+}
+
+@media (max-width: 899.98px) {
+  .app:not(.is-focus) .mobile-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: calc(10px + var(--safe-top)) 16px 10px;
+    background: var(--paper);
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 15;
+  }
+
+  .mobile-topbar .brand {
+    min-height: 36px;
+    font-size: 1.08rem;
+  }
+
+  .mobile-topbar .brand svg {
+    width: 32px;
+    height: 32px;
+    padding: 6px;
+    border-radius: 10px;
+  }
+
+  .mobile-topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
 }
 

@@ -90,11 +90,16 @@ export interface CursorPosition {
 const ACCIDENTAL_TEXT: Record<number, string> = { [-2]: 'bb', [-1]: 'b', 0: '', 1: '#', 2: '##' };
 const LEFT_MARGIN = 18; // room for the grand-staff brace
 const RIGHT_MARGIN = 6;
-const STAFF_HEIGHT = 40; // 5 lines, 10 px apart
-const STAVE_TOP_TO_FIRST_LINE = 40; // VexFlow default space above the top line
+export const STAFF_HEIGHT = 40; // 5 lines, 10 px apart
+export const STAVE_TOP_TO_FIRST_LINE = 40; // VexFlow default space above the top line
 const SYSTEM_GAP = 8;
 
 let renderSequence = 0;
+
+export function nextRenderSequence(): number {
+  renderSequence += 1;
+  return renderSequence;
+}
 
 /** Wait until the bundled music fonts are ready (they are embedded, so this is quick and offline-safe). */
 export async function ensureNotationFonts(): Promise<void> {
@@ -110,7 +115,7 @@ function keyString(p: SpelledPitch): string {
   return `${p.step.toLowerCase()}${ACCIDENTAL_TEXT[p.alter] ?? ''}/${p.octave}`;
 }
 
-interface Lookups {
+export interface Lookups {
   /** `${measure}:${staff}:${voice}` -> events in order. */
   cells: Map<string, MusicEvent[]>;
   voiceCount: number[];
@@ -120,7 +125,7 @@ interface Lookups {
 
 const lookupCache = new WeakMap<Arrangement, Lookups>();
 
-function lookups(arr: Arrangement): Lookups {
+export function lookups(arr: Arrangement): Lookups {
   const cached = lookupCache.get(arr);
   if (cached) return cached;
   const cells = new Map<string, MusicEvent[]>();
@@ -147,21 +152,21 @@ function lookups(arr: Arrangement): Lookups {
   return result;
 }
 
-interface DrawnNote {
+export interface DrawnNote {
   event: MusicEvent;
   note: StaveNote;
   /** MIDI numbers in the key order used by VexFlow (ascending). */
   keyMidis: number[];
 }
 
-interface BuiltMeasure {
+export interface BuiltMeasure {
   voicesByStaff: Voice[][];
   beams: Beam[];
   tuplets: Tuplet[];
   notes: DrawnNote[];
 }
 
-function buildMeasure(arr: Arrangement, measureIndex: number, staves: Stave[], opts: NotationOptions, look: Lookups): BuiltMeasure {
+export function buildMeasure(arr: Arrangement, measureIndex: number, staves: Stave[], opts: Pick<NotationOptions, 'showFingering' | 'showNoteNames'>, look: Lookups): BuiltMeasure {
   const info = arr.measures[measureIndex];
   const voiceTime = { numBeats: Math.max(1, Math.round(info.lengthTicks / 120)), beatValue: 16 };
   const beamGroups = Beam.getDefaultBeamGroups(`${arr.time.beats}/${arr.time.beatValue}`);
@@ -251,7 +256,7 @@ function buildMeasure(arr: Arrangement, measureIndex: number, staves: Stave[], o
         }
         if (!event.measureRest && event.notated.dots > 0) Dot.buildAndAttach([note], { all: true });
         note.setStave(stave);
-        note.setAttribute('id', `n${renderSequence}x${notes.length}`);
+        note.setAttribute('id', `n${renderSequence}m${measureIndex}x${notes.length}`);
         voiceNotes.push(note);
         notes.push({ event, note, keyMidis });
         if (event.tupletGroup !== undefined) {
@@ -294,7 +299,7 @@ function buildMeasure(arr: Arrangement, measureIndex: number, staves: Stave[], o
   return { voicesByStaff, beams, tuplets, notes };
 }
 
-function makeFormatter(built: BuiltMeasure): { formatter: Formatter; all: Voice[] } {
+export function makeFormatter(built: BuiltMeasure): { formatter: Formatter; all: Voice[] } {
   const formatter = new Formatter();
   const all: Voice[] = [];
   for (const voices of built.voicesByStaff) {
@@ -305,7 +310,7 @@ function makeFormatter(built: BuiltMeasure): { formatter: Formatter; all: Voice[
   return { formatter, all };
 }
 
-function beginModifierWidth(arr: Arrangement, withTime: boolean): number {
+export function beginModifierWidth(arr: Arrangement, withTime: boolean): number {
   let width = 0;
   for (const staff of arr.staves) {
     const plain = new Stave(0, 0, 400);
@@ -531,6 +536,7 @@ export function renderScore(container: HTMLElement, arr: Arrangement, opts: Nota
     const el = id ? (svg.querySelector(`#vf-${CSS.escape(id)}`) as SVGElement | null) : null;
     if (el) {
       el.dataset.event = eventId;
+      el.dataset.hand = arr.staves[item.event.staff]?.hand ?? 'right';
       elements.set(eventId, el);
     }
   }

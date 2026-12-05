@@ -7,6 +7,7 @@
  * the practice range and turns a tap on a measure into a start position.
  */
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type Ref, type RefObject } from 'react';
+import type { HandsOption } from '../music/timeline';
 import type { Arrangement } from '../music/types';
 import { cursorAt, ensureNotationFonts, measureAtPoint, renderScore, type RenderedScore } from '../notation/renderer';
 import { handName, measureTexts } from '../notation/textView';
@@ -27,10 +28,14 @@ export interface ScoreViewProps {
   scale: NotationScale;
   showFingering: boolean;
   showNoteNames: boolean;
+  activeHands?: HandsOption;
+  showVisualHints?: boolean;
   target?: ReadonlySet<string>;
+  upcoming?: ReadonlySet<string>;
   demo?: ReadonlySet<string>;
   hit?: ReadonlySet<string>;
   missed?: ReadonlySet<string>;
+  wrongFlash?: ReadonlySet<string>;
   /** Practice range (measure indexes, inclusive). Measures outside are shaded. */
   range?: { from: number; to: number } | null;
   currentMeasure?: number | null;
@@ -41,17 +46,21 @@ export interface ScoreViewProps {
   ref?: Ref<ScoreHandle>;
 }
 
-type HighlightClass = 'is-target' | 'is-demo' | 'is-hit' | 'is-missed';
+type HighlightClass = 'is-target' | 'is-upcoming' | 'is-demo' | 'is-hit' | 'is-missed' | 'is-wrong-flash';
 
 export function ScoreView({
   arrangement,
   scale,
   showFingering,
   showNoteNames,
+  activeHands = 'both',
+  showVisualHints = true,
   target,
+  upcoming,
   demo,
   hit,
   missed,
+  wrongFlash,
   range,
   currentMeasure,
   onMeasureTap,
@@ -130,9 +139,11 @@ export function ScoreView({
     };
     apply('is-hit', hit);
     apply('is-missed', missed);
+    apply('is-wrong-flash', wrongFlash);
     apply('is-demo', demo);
+    apply('is-upcoming', showVisualHints ? upcoming : undefined);
     apply('is-target', target);
-  }, [score, target, demo, hit, missed]);
+  }, [score, target, upcoming, demo, hit, missed, wrongFlash, showVisualHints]);
 
   const scrollToSystem = (systemIndex: number, force: boolean) => {
     const sc = scrollRef?.current;
@@ -195,9 +206,10 @@ export function ScoreView({
 
   const current = score && currentMeasure !== null && currentMeasure !== undefined ? score.measures.find((b) => b.measure === currentMeasure) : undefined;
   const texts = useMemo(() => (showTextView || error ? measureTexts(arrangement) : []), [arrangement, showTextView, error]);
+  const handClass = arrangement.staves.length > 1 && activeHands !== 'both' ? `hand-only-${activeHands}` : '';
 
   return (
-    <div ref={outerRef} className="score-outer">
+    <div ref={outerRef} className={`score-outer ${handClass}`}>
       {error ? (
         <div className="notice notice-error score-error" role="alert">
           <div className="notice-body">

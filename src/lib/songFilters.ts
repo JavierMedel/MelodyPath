@@ -1,5 +1,5 @@
 /** Song library search, filters and sorting (pure; kept in the URL so "Back" restores them). */
-import { SKILL_ORDER, type Skill, type Song, type SongVariant } from '../content/types';
+import { GENRE_ORDER, SKILL_ORDER, songGenre, type Skill, type Song, type SongGenre, type SongVariant } from '../content/types';
 import type { Difficulty } from '../music/types';
 import type { SongStatus } from './progress';
 
@@ -8,6 +8,7 @@ export type SongSort = 'title' | 'difficulty';
 
 export interface SongFilters {
   q: string;
+  genre: SongGenre | null;
   difficulty: Difficulty | null;
   skill: Skill | null;
   hands: HandsFilter;
@@ -18,6 +19,7 @@ export interface SongFilters {
 
 export const DEFAULT_SONG_FILTERS: SongFilters = {
   q: '',
+  genre: null,
   difficulty: null,
   skill: null,
   hands: 'all',
@@ -30,11 +32,13 @@ const STATUSES: readonly SongStatus[] = ['new', 'practised', 'completed'];
 
 export function parseSongFilters(query: URLSearchParams): SongFilters {
   const difficulty = Number(query.get('difficulty'));
+  const genre = query.get('genre') as SongGenre | null;
   const skill = query.get('skill') as Skill | null;
   const hands = query.get('hands');
   const status = query.get('status') as SongStatus | null;
   return {
     q: (query.get('q') ?? '').slice(0, 100),
+    genre: genre && GENRE_ORDER.includes(genre) ? genre : null,
     difficulty: Number.isInteger(difficulty) && difficulty >= 1 && difficulty <= 5 ? (difficulty as Difficulty) : null,
     skill: skill && SKILL_ORDER.includes(skill) ? skill : null,
     hands: hands === 'one' || hands === 'both' ? hands : 'all',
@@ -47,6 +51,7 @@ export function parseSongFilters(query: URLSearchParams): SongFilters {
 export function songFiltersToQuery(f: SongFilters): string {
   const q = new URLSearchParams();
   if (f.q.trim()) q.set('q', f.q);
+  if (f.genre) q.set('genre', f.genre);
   if (f.difficulty !== null) q.set('difficulty', String(f.difficulty));
   if (f.skill) q.set('skill', f.skill);
   if (f.hands !== 'all') q.set('hands', f.hands);
@@ -58,7 +63,15 @@ export function songFiltersToQuery(f: SongFilters): string {
 
 /** True when anything other than the sort order narrows the list. */
 export function isFiltered(f: SongFilters): boolean {
-  return Boolean(f.q.trim()) || f.difficulty !== null || f.skill !== null || f.hands !== 'all' || f.status !== null || f.favourites;
+  return (
+    Boolean(f.q.trim()) ||
+    f.genre !== null ||
+    f.difficulty !== null ||
+    f.skill !== null ||
+    f.hands !== 'all' ||
+    f.status !== null ||
+    f.favourites
+  );
 }
 
 /** Lower-case, accent- and apostrophe-free text, so "fur elise" finds "Für Elise". */
@@ -103,6 +116,7 @@ export function filterLibrary(songs: readonly Song[], f: SongFilters, ctx: Libra
       const haystack = searchKey(`${song.title} ${song.composer} ${song.work}`);
       if (!terms.every((t) => haystack.includes(t))) continue;
     }
+    if (f.genre !== null && songGenre(song) !== f.genre) continue;
     const favourite = ctx.isFavourite(song.id);
     if (f.favourites && !favourite) continue;
     const status = ctx.status(song);

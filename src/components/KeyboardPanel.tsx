@@ -71,6 +71,7 @@ export interface KeyboardPanelProps {
   /** The pitch span the music uses – the keyboard starts centred on it. */
   range: readonly [number, number];
   targets?: ReadonlySet<number>;
+  upcoming?: ReadonlySet<number>;
   demo?: ReadonlySet<number>;
   feedback?: ReadonlyMap<number, 'correct' | 'wrong'>;
   marks?: ReadonlyMap<number, string>;
@@ -81,7 +82,7 @@ export interface KeyboardPanelProps {
   label?: string;
 }
 
-export function KeyboardPanel({ range, targets, demo, feedback, marks, labels, dimOutside, interactive = true, label }: KeyboardPanelProps) {
+export function KeyboardPanel({ range, targets, upcoming, demo, feedback, marks, labels, dimOutside, interactive = true, label }: KeyboardPanelProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const activity = useInputActivity();
@@ -110,9 +111,10 @@ export function KeyboardPanel({ range, targets, demo, feedback, marks, labels, d
 
   // Notes that must be played (or are being demonstrated), as "lowest:highest".
   const followKey = useMemo(() => {
-    const notes = [...(targets ?? []), ...(demo ?? [])];
+    const activeNotes = [...(targets ?? []), ...(demo ?? [])];
+    const notes = activeNotes.length > 0 ? activeNotes : [...(upcoming ?? [])];
     return notes.length ? `${Math.min(...notes)}:${Math.max(...notes)}` : '';
-  }, [targets, demo]);
+  }, [targets, demo, upcoming]);
 
   const layoutKey = `${lo}:${hi}:${count}`;
   const [start, setStart] = useState(() => follow(windowFor(lo, hi, count), followKey, count));
@@ -156,6 +158,7 @@ export function KeyboardPanel({ range, targets, demo, feedback, marks, labels, d
           high={end}
           active={activity.active}
           targets={targets}
+          upcoming={upcoming}
           demo={demo}
           feedback={feedback}
           marks={marks}

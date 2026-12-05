@@ -26,6 +26,7 @@ export const minuetInG: Song = {
   composerDates: '1677–1733',
   work: 'Minuet in G major, BWV Anh. 114',
   year: 'c. 1725',
+  genre: 'baroque',
   about:
     'This minuet was copied into the 1725 Notebook for Anna Magdalena Bach, a book of keyboard pieces and songs kept by Johann Sebastian Bach’s family. For a long time it was believed to be by Bach himself, which is why it still carries a number in the Bach catalogue. In the 1970s it was identified as the work of Christian Petzold, a respected organist in Dresden.',
   rights: {

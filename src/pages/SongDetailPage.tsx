@@ -4,9 +4,11 @@ import { Icon } from '../components/Icon';
 import { NotationPreview } from '../components/NotationPreview';
 import { PageTitle, SegmentedControl } from '../components/ui';
 import { compileCached, compileFailure, estimatedSeconds, getSong, playableMeasureCount, variantLabel } from '../content';
-import { SKILL_LABELS, type Song, type SongVariant } from '../content/types';
+import { GENRE_LABELS, SKILL_LABELS, songGenre, type Song, type SongVariant } from '../content/types';
+import { useUserSongs } from '../content/userSongs';
 import { MODE_LABELS, type PracticeMode } from '../engine/session';
 import { formatDateTime, formatDuration, formatPercent } from '../lib/format';
+import { songProgressInfo } from '../lib/gamification';
 import { SONG_STATUS_LABELS, songStatus } from '../lib/progress';
 import { navigate, useRoute } from '../lib/router';
 import { Link } from '../components/Link';
@@ -18,6 +20,7 @@ import { useAppState } from '../state/store';
 import { NotFoundPage } from './NotFoundPage';
 
 export function SongDetailPage({ songId }: { songId: string }) {
+  useUserSongs();
   const song = getSong(songId);
   useDocumentTitle(song ? song.title : 'Song not found');
   if (!song) return <NotFoundPage what="song" />;
@@ -33,6 +36,8 @@ function SongDetail({ song }: { song: Song }) {
   });
   const variant = song.variants.find((v) => v.id === variantId) ?? song.variants[0];
   const status = songStatus(progress, song);
+  const progressInfo = songProgressInfo(progress, song);
+  const genre = songGenre(song);
 
   const chooseVariant = (id: string) => {
     setVariantId(id);
@@ -55,9 +60,11 @@ function SongDetail({ song }: { song: Song }) {
         </p>
         <div className="song-header-actions">
           <FavouriteButton songId={song.id} songTitle={song.title} withText />
+          <span className="badge">{GENRE_LABELS[genre]}</span>
           <span className={`badge ${status === 'completed' ? 'badge-green' : status === 'practised' ? 'badge-amber' : ''}`}>
             {status === 'completed' ? <Icon name="check" /> : null}
             {SONG_STATUS_LABELS[status]}
+            {progressInfo.percent > 0 && status !== 'completed' ? ` · ${progressInfo.percent}%` : ''}
           </span>
         </div>
       </header>
@@ -150,7 +157,11 @@ function VariantPanel({ song, variant, record }: { song: Song; variant: SongVari
             <Icon name="play" />
             {resume ? 'Continue practising' : 'Practise'}
           </Link>
-          <Link to={`/practice/${variant.id}?mode=listen`} className="btn btn-lg">
+          <Link to={`/practice/${variant.id}?mode=rhythm`} className="btn btn-lg">
+            <Icon name="metronome" />
+            Performance
+          </Link>
+          <Link to={`/practice/${variant.id}?mode=listen`} className="btn btn-ghost btn-lg">
             <Icon name="listen" />
             Listen
           </Link>

@@ -18,6 +18,7 @@ export const blueDanube: Song = {
   composerDates: '1825–1899',
   work: 'An der schönen blauen Donau (The Blue Danube), Op. 314',
   year: '1867',
+  genre: 'waltz',
   about:
     'Strauss first wrote The Blue Danube as a choral waltz for the Vienna Men’s Choral Association, which performed it in February 1867. Played by orchestra, it soon became one of the most famous waltzes ever written, and it is often called Austria’s unofficial national anthem. The Viennese publisher C. A. Spina brought out the piano version the same year.',
   rights: {

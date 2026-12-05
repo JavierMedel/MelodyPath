@@ -14,6 +14,7 @@ export const canonInD: Song = {
   composerDates: '1653–1706',
   work: 'Canon and Gigue in D major for three violins and basso continuo',
   year: 'c. 1680–1706',
+  genre: 'baroque',
   about:
     'Pachelbel’s Canon is built on a bass line of eight notes that repeats 28 times. Above it, three violins play the same music in canon: each enters two measures after the one before, like voices singing a round. The piece was little known until the 20th century; after recordings in the late 1960s it became one of the most popular pieces of classical music, especially at weddings.',
   rights: {

@@ -13,6 +13,7 @@ export const spring: Song = {
   composerDates: '1678–1741',
   work: 'Violin Concerto in E major “Spring”, Op. 8 No. 1, RV 269 (The Four Seasons)',
   year: 'published 1725',
+  genre: 'baroque',
   about:
     '“Spring” is the first of the four violin concertos known as The Four Seasons. They were published in Amsterdam in 1725 in Vivaldi’s collection Il cimento dell’armonia e dell’inventione (“The contest between harmony and invention”), each with a sonnet – possibly written by Vivaldi himself – describing the scenes the music paints. The bright opening theme welcomes the spring; straight after it, the violins imitate birdsong.',
   rights: {

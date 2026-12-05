@@ -26,6 +26,7 @@ export const gymnopedie1: Song = {
   composerDates: '1866–1925',
   work: 'Gymnopédie No. 1',
   year: '1888',
+  genre: 'impressionist',
   about:
     'Satie composed his three Gymnopédies in 1888, when he was in his early twenties and living in Montmartre in Paris. The title refers to the Gymnopaedia, a festival of dance in ancient Sparta. The first is marked “Lent et douloureux” – slow and sorrowful – and its calm, swaying chords have made it one of the best-known piano pieces ever written.',
   rights: {

@@ -95,7 +95,8 @@ export class MidiManager {
       access.onstatechange = () => this.refreshDevices();
       this.refreshDevices();
     } catch (err) {
-      const denied = err instanceof DOMException && (err.name === 'SecurityError' || err.name === 'NotAllowedError');
+      const name = err && typeof err === 'object' && 'name' in err ? String((err as { name: unknown }).name) : '';
+      const denied = name === 'SecurityError' || name === 'NotAllowedError' || name === 'PermissionDeniedError';
       this.update({
         state: denied ? 'denied' : 'error',
         message: denied

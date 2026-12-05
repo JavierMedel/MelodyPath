@@ -22,6 +22,7 @@ export const odeToJoy: Song = {
   composerDates: '1770–1827',
   work: 'Symphony No. 9 in D minor, Op. 125',
   year: '1822–24',
+  genre: 'classical',
   about:
     'Beethoven set Friedrich Schiller’s poem “An die Freude” (“To Joy”) in the last movement of his Ninth Symphony, first performed in Vienna on 7 May 1824. The theme is first played by the cellos and double basses alone, then taken up by the rest of the orchestra, and later sung by the soloists and choir. An instrumental version of the melody is used as the anthem of the European Union.',
   rights: {

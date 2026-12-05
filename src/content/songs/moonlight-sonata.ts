@@ -22,6 +22,7 @@ export const moonlightSonata: Song = {
   composerDates: '1770–1827',
   work: 'Piano Sonata No. 14 in C♯ minor, Op. 27 No. 2 – first movement',
   year: '1801, published 1802',
+  genre: 'classical',
   about:
     'Beethoven called this sonata “quasi una fantasia” – in the manner of a fantasy – and dedicated it to his pupil, Countess Giulietta Guicciardi. The nickname came later: the poet Ludwig Rellstab compared the first movement to moonlight shining on Lake Lucerne, and the name “Moonlight” stuck. The movement is built from gently rocking triplets over a slow bass line.',
   rights: {

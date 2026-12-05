@@ -77,6 +77,7 @@ export const preludeInC: Song = {
   composerDates: '1685–1750',
   work: 'The Well-Tempered Clavier, Book I: Prelude No. 1 in C major, BWV 846',
   year: '1722',
+  genre: 'baroque',
   about:
     'This prelude opens the first book of The Well-Tempered Clavier, which Bach completed in 1722: a prelude and fugue in each of the 24 major and minor keys. The whole prelude grows from a single broken-chord pattern, played twice in every measure while the harmony slowly changes. In the 19th century Charles Gounod wrote a melody to sing above it, creating his famous “Ave Maria”.',
   rights: {

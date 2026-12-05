@@ -10,6 +10,7 @@ import { DIFFICULTY_LABELS, secondsPerTick, type Arrangement } from '../music/ty
 import { LEVELS } from './curriculum';
 import { SONGS } from './songs';
 import type { Lesson, Level, Song, SongVariant } from './types';
+import { getUserSongs } from './userSongs';
 
 export interface ArrangementEntry {
   song: Song;
@@ -48,15 +49,21 @@ const variantById = new Map<string, { song: Song; variant: SongVariant }>();
 for (const song of SONGS) for (const variant of song.variants) variantById.set(variant.id, { song, variant });
 
 export function getSong(id: string): Song | null {
-  return songById.get(id) ?? null;
+  return songById.get(id) ?? getUserSongs().find((s) => s.id === id) ?? null;
 }
 
 export function getVariant(arrangementId: string): { song: Song; variant: SongVariant } | null {
-  return variantById.get(arrangementId) ?? null;
+  const builtin = variantById.get(arrangementId);
+  if (builtin) return builtin;
+  for (const song of getUserSongs()) {
+    const variant = song.variants.find((v) => v.id === arrangementId);
+    if (variant) return { song, variant };
+  }
+  return null;
 }
 
 export function getArrangementEntry(arrangementId: string): ArrangementEntry | null {
-  const found = variantById.get(arrangementId);
+  const found = getVariant(arrangementId);
   if (!found) return null;
   const arrangement = compileCached(found.variant.source);
   return arrangement ? { ...found, arrangement } : null;

@@ -31,7 +31,7 @@ function session(id: string, overrides: Partial<SessionRecord> = {}): SessionRec
 function sampleState(): AppState {
   const state = defaultState();
   state.onboarding = { completedAt: '2024-05-01T10:00:00.000Z', experience: 'some', inputPreference: 'midi' };
-  state.settings = { ...state.settings, tolerance: 'strict', countInBars: 2, instrumentVolume: 0.5 };
+  state.settings = { ...state.settings, theme: 'dark', tolerance: 'strict', countInBars: 2, instrumentVolume: 0.5 };
   state.progress.lessons['l1.find-c'] = { completedAt: '2024-05-02T10:00:00.000Z', attempts: 2, bestAccuracy: 0.9, bestScore: null, selfReported: false };
   state.progress.songs['ode.melody'] = {
     modes: { wait: { attempts: 2, completions: 1, bestScore: null, bestAccuracy: 0.95, lastAt: '2024-05-02T10:00:00.000Z' } },
@@ -121,7 +121,7 @@ describe('sanitizeState', () => {
     const state = sanitizeState({
       version: 1,
       onboarding: { completedAt: 'not a date' },
-      settings: { instrumentVolume: 7, tolerance: 'loose', countInBars: 3, muted: 'yes', dailyGoalMinutes: 12.6, highContrast: true },
+      settings: { theme: 'neon', instrumentVolume: 7, tolerance: 'loose', countInBars: 3, muted: 'yes', dailyGoalMinutes: 12.6, highContrast: true },
       progress: {
         lessons: {
           'bad id!': { attempts: 1, completedAt: null },

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { PracticeWorkspace } from '../components/practice/PracticeWorkspace';
 import { compileFailure, getArrangementEntry, getVariant, variantLabel, type ArrangementEntry } from '../content';
+import { useUserSongs } from '../content/userSongs';
 import type { PracticeOptions, SessionResult } from '../engine/session';
 import { isSpecificRequest, practiceOptionsFromQuery } from '../lib/practiceQuery';
 import { Link } from '../components/Link';
@@ -10,8 +11,9 @@ import { store, useAppState } from '../state/store';
 import { NotFoundPage } from './NotFoundPage';
 
 export function PracticePage({ arrangementId, query }: { arrangementId: string; query: URLSearchParams }) {
+  useUserSongs();
   const found = getVariant(arrangementId);
-  const entry = useMemo(() => getArrangementEntry(arrangementId), [arrangementId]);
+  const entry = useMemo(() => (found ? getArrangementEntry(arrangementId) : null), [arrangementId, found]);
   useDocumentTitle(found ? `Practise: ${found.song.title}` : 'Song not found');
   if (!found) return <NotFoundPage what="song" />;
   if (!entry) {

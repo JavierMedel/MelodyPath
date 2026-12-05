@@ -43,6 +43,14 @@ export interface Settings {
   defaultMode: 'listen' | 'wait' | 'rhythm';
   /** Map the computer keyboard (A S D F …) to piano keys. */
   computerKeyboard: boolean;
+  /** Sheet music presentation: smooth horizontal scroll or traditional pages. */
+  scoreView: 'scroll' | 'page';
+  /** Show optional visual playing hints (key targets, upcoming cues) in Practice mode. */
+  showVisualHints: boolean;
+  /** Acoustic microphone pitch detection sensitivity (0.1–1). */
+  micSensitivity: number;
+  /** Visual colour theme preference. */
+  theme: 'system' | 'light' | 'dark';
 }
 
 export interface LessonRecord {
@@ -90,6 +98,9 @@ export interface SessionRecord {
   outcome: 'listening' | 'completed' | 'stopped' | 'free-play' | 'passed' | 'not-passed';
   score: number | null;
   accuracy: number | null;
+  bestStreak?: number;
+  completionPct?: number;
+  timingAccuracy?: number | null;
 }
 
 export interface ProgressState {
@@ -125,6 +136,10 @@ export const DEFAULT_SETTINGS: Settings = {
   dailyGoalMinutes: 10,
   defaultMode: 'wait',
   computerKeyboard: true,
+  scoreView: 'scroll',
+  showVisualHints: true,
+  micSensitivity: 0.5,
+  theme: 'system',
 };
 
 export function emptyProgress(): ProgressState {
@@ -183,6 +198,10 @@ export function sanitizeSettings(v: unknown): Settings {
     dailyGoalMinutes: Math.round(num(s.dailyGoalMinutes, 1, 120, d.dailyGoalMinutes)),
     defaultMode: oneOf(s.defaultMode, ['listen', 'wait', 'rhythm'] as const, d.defaultMode),
     computerKeyboard: bool(s.computerKeyboard, d.computerKeyboard),
+    scoreView: oneOf(s.scoreView, ['scroll', 'page'] as const, d.scoreView),
+    showVisualHints: bool(s.showVisualHints, d.showVisualHints),
+    micSensitivity: num(s.micSensitivity, 0.1, 1, d.micSensitivity),
+    theme: oneOf(s.theme, ['system', 'light', 'dark'] as const, d.theme),
   };
 }
 
@@ -244,7 +263,7 @@ function sanitizeSong(v: unknown): SongRecord | null {
 
 function sanitizeSession(v: unknown): SessionRecord | null {
   if (!isObj(v) || !safeId(v.id) || !isIsoDate(v.endedAt) || !safeId(v.refId)) return null;
-  return {
+  const rec: SessionRecord = {
     id: v.id,
     endedAt: v.endedAt,
     kind: oneOf(v.kind, ['song', 'lesson', 'free-play'] as const, 'song'),
@@ -257,6 +276,11 @@ function sanitizeSession(v: unknown): SessionRecord | null {
     score: nullableScore(v.score, 100),
     accuracy: nullableScore(v.accuracy, 1),
   };
+  if (finite(v.bestStreak) && v.bestStreak >= 0 && v.bestStreak <= 1e6) rec.bestStreak = Math.round(v.bestStreak);
+  if (finite(v.completionPct) && v.completionPct >= 0 && v.completionPct <= 100) rec.completionPct = Math.round(v.completionPct);
+  if (v.timingAccuracy === null) rec.timingAccuracy = null;
+  else if (finite(v.timingAccuracy) && v.timingAccuracy >= 0 && v.timingAccuracy <= 1) rec.timingAccuracy = v.timingAccuracy;
+  return rec;
 }
 
 export function sanitizeProgress(v: unknown): ProgressState {

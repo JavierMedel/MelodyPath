@@ -18,6 +18,7 @@ export const brahmsLullaby: Song = {
   composerDates: '1833–1897',
   work: 'Wiegenlied (“Guten Abend, gut’ Nacht”), Op. 49 No. 4',
   year: '1868',
+  genre: 'romantic',
   about:
     'Brahms wrote this cradle song in 1868 for Bertha Faber, who had sung in the women’s choir he directed in Hamburg, to celebrate the birth of her son. The words of the first verse come from Des Knaben Wunderhorn, a famous collection of German folk poetry. Written for voice and piano, it has become one of the best-known lullabies in the world.',
   rights: {

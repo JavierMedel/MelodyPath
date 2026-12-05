@@ -45,6 +45,7 @@ export const furElise: Song = {
   composerDates: '1770–1827',
   work: 'Bagatelle in A minor, WoO 59',
   year: '1810',
+  genre: 'classical',
   about:
     'Beethoven’s manuscript of this short piece was dated 1810, but it was only published in 1867, forty years after his death, by the scholar Ludwig Nohl. The manuscript Nohl worked from is now lost, so nobody knows for certain who “Elise” was. One theory is that Nohl misread the name “Therese”, which would point to Therese Malfatti, a friend of Beethoven’s.',
   rights: {

@@ -1,8 +1,9 @@
 import { Icon } from '../components/Icon';
+import { Link } from '../components/Link';
+import { ProfileSectionTabs } from '../components/SectionTabs';
 import { PageTitle } from '../components/ui';
 import { songs, variantLabel } from '../content';
 import { LICENCE_LINKS, ORIGINAL_WORK, SOFTWARE_CREDITS } from '../content/credits';
-import { Link } from '../components/Link';
 import { useDocumentTitle } from '../lib/title';
 
 function ExternalLink({ href, children }: { href: string; children: string }) {
@@ -19,6 +20,7 @@ export function CreditsPage() {
   useDocumentTitle('Credits and sources');
   return (
     <div className="page credits-page">
+      <ProfileSectionTabs current="credits" />
       <header className="page-header">
         <PageTitle>Credits and sources</PageTitle>
         <p className="lead">Where the music, sounds and software in MelodyPath come from, and the licences they are used under.</p>
