@@ -9,6 +9,7 @@ import { audio } from '../audio/engine';
 import type { FindKeysExercise as FindKeysData, Lesson } from '../content/types';
 import { ActiveTimeTracker } from '../engine/activeTime';
 import { findKeysAccuracy, findKeysInitial, findKeysPassed, findKeysReducer, REVEAL_AFTER } from '../engine/findKeys';
+import { midi, useMidiStatus } from '../input/devices';
 import { inputRouter } from '../input/inputRouter';
 import { Link } from './Link';
 import { isBlackKey, midiName } from '../music/pitch';
@@ -36,6 +37,8 @@ function recordAttempt(lesson: Lesson, passed: boolean, accuracy: number | null,
 
 export function FindKeysExercise({ lesson, exercise, backTo, resultActions }: FindKeysExerciseProps) {
   const settings = useSettings();
+  const midiStatus = useMidiStatus();
+  const midiReady = midiStatus.state === 'ready';
   const [state, dispatch] = useReducer(findKeysReducer, undefined, () => findKeysInitial());
   const [tracker] = useState(() => new ActiveTimeTracker());
   const [demoIndex, setDemoIndex] = useState<number | null>(null);
@@ -179,6 +182,17 @@ export function FindKeysExercise({ lesson, exercise, backTo, resultActions }: Fi
       <div className="ws-toolbar">
         <p className="ws-instructions">{exercise.instructions}</p>
         <div className="btn-row">
+          {midi.supported ? (
+            <button
+              type="button"
+              className={`btn btn-sm${midiReady ? ' btn-primary' : ''}`}
+              disabled={midiStatus.state === 'requesting'}
+              onClick={() => (midiReady ? midi.disconnect() : void midi.connect())}
+            >
+              <Icon name="midi" size={16} />
+              {midiReady ? 'Disconnect MIDI' : 'Connect MIDI'}
+            </button>
+          ) : null}
           <button type="button" className="btn btn-sm" onClick={showMe} disabled={state.phase === 'finished'}>
             <Icon name="listen" />
             Show me
@@ -188,6 +202,11 @@ export function FindKeysExercise({ lesson, exercise, backTo, resultActions }: Fi
             Start over
           </button>
         </div>
+        {midi.supported ? (
+          <div className={midiStatus.state === 'idle' ? 'visually-hidden' : 'ws-midi-status small muted'} role="status">
+            {midiStatus.state !== 'idle' ? midiStatus.message : null}
+          </div>
+        ) : null}
       </div>
 
       <div className="ws-body">

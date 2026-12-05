@@ -147,6 +147,10 @@
   font-size: 0.95rem;
 }
 
+.ws-midi-status {
+  flex: 0 0 100%;
+}
+
 .tempo-control {
   display: inline-flex;
   align-items: center;
