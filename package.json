@@ -1,0 +1,36 @@
+{
+  "name": "melodypath",
+  "private": true,
+  "version": "1.0.0",
+  "description": "MelodyPath – learn piano step by step with classical melodies. No account, no subscription, progress stored on this device.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc -b",
+    "lint": "oxlint",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "validate:content": "vitest run src/content",
+    "preview": "vite preview",
+    "e2e": "node scripts/e2e-check.mjs",
+    "icons": "node scripts/make-icons.mjs",
+    "licenses": "node scripts/third-party-licenses.mjs"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vexflow": "5.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "oxlint": "^1.89.0",
+    "playwright-core": "^1.64.1",
+    "typescript": "~7.0.2",
+    "vite": "^8.3.5",
+    "vitest": "^4.1.12"
+  }
+}
